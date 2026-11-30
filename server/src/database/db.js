@@ -183,6 +183,13 @@ async function createOrUpdateUser(telegramUser, isAdmin = false) {
   return { ...newUser };
 }
 
+async function setAppLanguage(userId, language) {
+  if (!['uz','ru','qq'].includes(language)) throw new Error('Invalid language');
+  if (isConnected) { await models.User.updateOne({_id:userId}, {$set:{app_language:language}}); }
+  else { const u=memoryStore.users.get(userId); if(u) u.app_language=language; }
+  return language;
+}
+
 async function updateUserStats(userId, { winsDelta = 0, lossesDelta = 0, xpDelta = 0 }) {
   if (isConnected) {
     const user = await models.User.findById(userId);
@@ -641,6 +648,7 @@ module.exports = {
   findUserByTelegramId,
   findUserById,
   createOrUpdateUser,
+  setAppLanguage,
   updateUserStats,
   getLeaderboardUsers,
 

@@ -4,7 +4,7 @@ import { SOCKET_EVENTS } from '../constants/game';
 import api from '../services/api';
 
 function ChatPanel({ matchId, socket }) {
-  const { user } = useApp();
+  const { user, t } = useApp();
   const [comments, setComments] = useState([]);
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
@@ -94,19 +94,19 @@ function ChatPanel({ matchId, socket }) {
         display: 'flex',
         alignItems: 'center',
         gap: '0.5rem',
-        background: 'rgba(0,0,0,0.2)'
+        background: '#eaf4ff'
       }}>
         <span>💬</span>
-        <span style={{ fontWeight: '600', fontSize: '0.9rem' }}>Live Chat</span>
+        <span style={{ fontWeight: '600', fontSize: '0.9rem' }}>{t('liveChat')}</span>
         <span style={{
           marginLeft: 'auto',
           fontSize: '0.75rem',
           color: 'var(--color-muted)',
-          background: 'rgba(255,255,255,0.05)',
+          background: '#eaf4ff',
           padding: '0.2rem 0.5rem',
           borderRadius: '999px'
         }}>
-          {comments.length} messages
+          {comments.length} {t('messages')}
         </span>
       </div>
 
@@ -126,7 +126,7 @@ function ChatPanel({ matchId, socket }) {
             fontSize: '0.85rem',
             padding: '2rem 0'
           }}>
-            No messages yet. Be the first to say something! 👋
+            {t('noMessagesYet')}
           </div>
         )}
         {comments.map((comment) => (
@@ -156,7 +156,7 @@ function ChatPanel({ matchId, socket }) {
           value={message}
           onChange={e => setMessage(e.target.value.substring(0, 300))}
           onKeyPress={handleKeyPress}
-          placeholder="Say something..."
+          placeholder={t('saySomething')}
           className="input"
           style={{ flex: 1, padding: '0.6rem 0.75rem', fontSize: '0.875rem' }}
           maxLength={300}
@@ -165,7 +165,7 @@ function ChatPanel({ matchId, socket }) {
           onClick={sendMessage}
           disabled={!message.trim() || sending}
           style={{
-            background: message.trim() ? 'var(--color-accent)' : 'rgba(255,255,255,0.1)',
+            background: message.trim() ? 'var(--color-accent)' : '#9bb7cf',
             border: 'none',
             borderRadius: '0.5rem',
             padding: '0.6rem 1rem',
@@ -183,6 +183,7 @@ function ChatPanel({ matchId, socket }) {
 }
 
 function ChatMessage({ comment, isOwn, socket, matchId, emojis }) {
+  const { t } = useApp();
   const [showReactions, setShowReactions] = useState(false);
 
   const addReaction = (emoji) => {
@@ -197,7 +198,7 @@ function ChatMessage({ comment, isOwn, socket, matchId, emojis }) {
   const displayName = comment.username
     ? `@${comment.username}`
     : comment.first_name
-    || 'Player';
+    || t('player');
 
   return (
     <div
@@ -221,7 +222,7 @@ function ChatMessage({ comment, isOwn, socket, matchId, emojis }) {
             width: '28px',
             height: '28px',
             borderRadius: '50%',
-            background: 'var(--color-accent2)',
+            background: 'var(--color-accent2)', color:'white',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -236,7 +237,7 @@ function ChatMessage({ comment, isOwn, socket, matchId, emojis }) {
           style={{
             background: isOwn
               ? 'var(--color-accent)'
-              : 'rgba(255,255,255,0.08)',
+              : '#eaf4ff',
             borderRadius: isOwn ? '1rem 1rem 0.25rem 1rem' : '1rem 1rem 1rem 0.25rem',
             padding: '0.5rem 0.75rem',
             fontSize: '0.875rem',

@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import LudoBoard from '../game/LudoBoard';
-import DiceComponent from '../game/DiceComponent';
 import ChatPanel from '../components/ChatPanel';
 import api from '../services/api';
+import {preference,unlockAudio,feedback} from '../game/preferences';
 import { SOCKET_EVENTS, PLAYER_COLOR_STYLES, COLOR_EMOJI } from '../constants/game';
 
 function GamePage() {
-  const { user, socket, navigate, pageParams } = useApp();
+  const { user, socket, navigate, pageParams, t } = useApp();
   const { matchId, spectating } = pageParams;
 
   const [match, setMatch] = useState(null);
@@ -15,7 +15,7 @@ function GamePage() {
   const [validMoves, setValidMoves] = useState([]);
   const [isRolling, setIsRolling] = useState(false);
   const [spectatorCount, setSpectatorCount] = useState(0);
-  const [showChat, setShowChat] = useState(false);
+  const [showChat, setShowChat] = useState(()=>preference('chatPreview',false));
   const [announcement, setAnnouncement] = useState('');
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -54,7 +54,7 @@ function GamePage() {
       })
       .catch(err => {
         if (!isMounted) return;
-        setErrorMsg(err.message || 'Failed to load match');
+        setErrorMsg(t('failedLoad'));
       })
       .finally(() => {
         if (isMounted) setLoading(false);
@@ -75,6 +75,7 @@ function GamePage() {
     const handleMatchJoined = (payload) => {
       if (payload.match) setMatch(payload.match);
       if (payload.gameState) setGameState(payload.gameState);
+      setValidMoves(payload.validMoves || []);
       if (typeof payload.spectatorCount === 'number') {
         setSpectatorCount(payload.spectatorCount);
       }
@@ -82,20 +83,23 @@ function GamePage() {
 
     const handleDiceRolled = (data) => {
       setIsRolling(false);
+      feedback('dice');
       if (data.gameState) setGameState(data.gameState);
       if (data.userId === user?.id && data.validMoves) {
         setValidMoves(data.validMoves);
       }
-      setAnnouncement(`🎲 ${data.username || 'Player'} rolled a ${data.diceValue}!`);
+      setAnnouncement(`🎲 ${t('diceRolled',{name:data.username || t('player'),value:data.diceValue})}`);
     };
 
     const handleTokenMoved = (data) => {
+      feedback('move');
       setValidMoves([]);
       if (data.gameState) setGameState(data.gameState);
     };
 
     const handleTokenCaptured = (data) => {
-      setAnnouncement(`💥 Token captured! Sent back to home base!`);
+      feedback('capture');
+      setAnnouncement(`💥 ${t('captured')}`);
     };
 
     const handleTurnChanged = (data) => {
@@ -104,8 +108,9 @@ function GamePage() {
     };
 
     const handleMatchCompleted = (data) => {
+      feedback('victory');
       if (data.gameState) setGameState(data.gameState);
-      setAnnouncement('🏆 Match Completed!');
+      setAnnouncement(`🏆 ${t('matchCompleted')}`);
     };
 
     const handleSpectatorCount = (data) => {
@@ -114,7 +119,7 @@ function GamePage() {
 
     const handleMoveError = (data) => {
       setIsRolling(false);
-      setAnnouncement(`⚠️ ${data.message || 'Invalid move'}`);
+      setAnnouncement(`⚠️ ${t('invalidMove')}`);
     };
 
     socket.on(SOCKET_EVENTS.MATCH_JOINED, handleMatchJoined);
@@ -125,6 +130,9 @@ function GamePage() {
     socket.on(SOCKET_EVENTS.MATCH_COMPLETED, handleMatchCompleted);
     socket.on(SOCKET_EVENTS.SPECTATOR_COUNT_UPDATED, handleSpectatorCount);
     socket.on(SOCKET_EVENTS.MOVE_ERROR, handleMoveError);
+    socket.on(SOCKET_EVENTS.ERROR, handleMoveError);
+    const rejoin=()=>socket.emit(SOCKET_EVENTS.JOIN_MATCH_ROOM,{matchId,role:spectating?'spectator':'player'});
+    socket.on('connect',rejoin);
 
     return () => {
       socket.off(SOCKET_EVENTS.MATCH_JOINED, handleMatchJoined);
@@ -135,18 +143,22 @@ function GamePage() {
       socket.off(SOCKET_EVENTS.MATCH_COMPLETED, handleMatchCompleted);
       socket.off(SOCKET_EVENTS.SPECTATOR_COUNT_UPDATED, handleSpectatorCount);
       socket.off(SOCKET_EVENTS.MOVE_ERROR, handleMoveError);
-      socket.emit(SOCKET_EVENTS.LEAVE_MATCH_ROOM);
+      socket.off(SOCKET_EVENTS.ERROR,handleMoveError);
+      socket.off('connect',rejoin);
+      socket.emit(SOCKET_EVENTS.LEAVE_MATCH_ROOM,{matchId});
     };
-  }, [socket, matchId, spectating, user?.id]);
+  }, [socket, matchId, spectating, user?.id, t]);
 
   const handleRollDice = useCallback(() => {
     if (!canRoll || !socket) return;
+    unlockAudio();
     setIsRolling(true);
     socket.emit(SOCKET_EVENTS.ROLL_DICE, { matchId });
   }, [canRoll, socket, matchId]);
 
   const handleTokenClick = useCallback((token) => {
     if (!isMyTurn || !socket) return;
+    unlockAudio();
     const move = validMoves.find(m => m.tokenId === token.id);
     if (!move) return;
 
@@ -161,7 +173,7 @@ function GamePage() {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', gap: '1rem' }}>
         <div className="loading-spinner" />
-        <p style={{ color: 'var(--color-muted)' }}>Entering Arena...</p>
+        <p style={{ color: 'var(--color-muted)' }}>{t('enteringArena')}</p>
       </div>
     );
   }
@@ -169,8 +181,8 @@ function GamePage() {
   if (errorMsg || !match) {
     return (
       <div className="page" style={{ paddingTop: '3rem', textAlign: 'center' }}>
-        <p style={{ color: '#fc8181', marginBottom: '1.5rem' }}>{errorMsg || 'Match could not be found.'}</p>
-        <button className="btn btn-secondary" onClick={() => navigate('home')}>Return to Arena</button>
+        <p style={{ color: '#fc8181', marginBottom: '1.5rem' }}>{errorMsg || t('matchCouldNotBeFound')}</p>
+        <button className="btn btn-secondary" onClick={() => navigate('home')}>{t('returnToArena')}</button>
       </div>
     );
   }
@@ -183,9 +195,9 @@ function GamePage() {
     : (match?.winner_id ? [{ userId: match.winner_id, color: match.players?.find(p => p.userId === match.winner_id)?.color || 'red' }] : []);
 
   return (
-    <div className="page" style={{ paddingTop: '0.5rem', paddingBottom: '4rem', position: 'relative' }}>
+    <div className="page game-page" style={{ position: 'relative' }}>
       {/* Top Bar */}
-      <div style={{
+      <div className="game-toolbar" style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -201,8 +213,8 @@ function GamePage() {
         </button>
 
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontWeight: '700', fontSize: '0.9rem' }}>{match.name || 'Arena Match'}</div>
-          <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>Room: {match.room_code}</div>
+          <div style={{ fontWeight: '700', fontSize: '0.9rem' }}>{match.name || t('arenaMatch')}</div>
+          <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>{t('room')}: {match.room_code}</div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -227,7 +239,7 @@ function GamePage() {
               fontSize: '0.85rem'
             }}
           >
-            💬 Chat
+            💬 {t('liveChat')}
           </button>
         </div>
       </div>
@@ -244,59 +256,14 @@ function GamePage() {
           textAlign: 'center',
           marginBottom: '0.5rem'
         }}>
-          👁 Spectator Mode: Live Board View
+          👁 {t('spectatorMode')}
         </div>
       )}
 
-      {/* Players Turn Bar */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: `repeat(${gameState?.players?.length || 2}, 1fr)`,
-        gap: '0.4rem',
-        marginBottom: '0.5rem'
-      }}>
-        {gameState?.players?.map((p, idx) => {
-          const isTurn = gameState?.currentPlayerIndex === idx && !isGameOver;
-          const styles = PLAYER_COLOR_STYLES[p.color];
-          const isYou = p.userId === user?.id;
-
-          return (
-            <div
-              key={p.userId}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.3rem',
-                padding: '0.35rem 0.5rem',
-                borderRadius: '0.5rem',
-                background: isTurn ? `${styles.bg}33` : 'rgba(255,255,255,0.03)',
-                border: isTurn ? `2px solid ${styles.bg}` : '1px solid rgba(255,255,255,0.05)',
-                transition: 'all 0.3s ease'
-              }}
-            >
-              <div style={{
-                width: '10px',
-                height: '10px',
-                borderRadius: '50%',
-                background: styles.bg
-              }} />
-              <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', flex: 1 }}>
-                <span style={{ fontWeight: isTurn ? '700' : '500' }}>
-                  {p.username || 'Player'}
-                </span>
-                {isYou && <span style={{ color: 'var(--color-gold)', marginLeft: '2px' }}>(You)</span>}
-              </div>
-              {isTurn && (
-                <span style={{ fontSize: '0.65rem', color: styles.bg, fontWeight: '700' }}>▶</span>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
+      <PlayerRow colors={['red','blue']} gameState={gameState} user={user} t={t} isGameOver={isGameOver} canRoll={canRoll} onRoll={handleRollDice} isRolling={isRolling}/>
       {/* Announcement Message */}
       {announcement && (
-        <div style={{
+        <div className="game-announcement" style={{
           textAlign: 'center',
           fontSize: '0.8rem',
           color: '#ffd700',
@@ -319,31 +286,28 @@ function GamePage() {
         />
       </div>
 
+      <PlayerRow colors={['yellow','green']} gameState={gameState} user={user} t={t} isGameOver={isGameOver} canRoll={canRoll} onRoll={handleRollDice} isRolling={isRolling}/>
       {/* Bottom Controls: Dice & Turn Info */}
-      <div className="card" style={{
+      <div className="card game-controls" style={{
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-around',
         padding: '0.75rem'
       }}>
         <div style={{ textAlign: 'left' }}>
-          <div style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>Current Turn</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>{t('currentTurn')}</div>
           <div style={{ fontWeight: '700', fontSize: '0.95rem', color: currentPlayer ? PLAYER_COLOR_STYLES[currentPlayer.color]?.bg : 'inherit' }}>
-            {isGameOver ? 'Match Over' : isMyTurn ? '🌟 YOUR TURN!' : `${currentPlayer?.username || 'Player'}'s turn`}
+            {isGameOver ? t('matchOver') : isMyTurn ? `🌟 ${t('yourTurn')}` : t('playerTurn',{name:currentPlayer?.username || t('player')})}
           </div>
           {validMoves.length > 0 && isMyTurn && (
             <div style={{ fontSize: '0.75rem', color: '#48c78e', marginTop: '0.2rem' }}>
-              Tap a highlighted token to move
+              {t('tapHighlighted')}
             </div>
           )}
         </div>
 
-        <DiceComponent
-          value={gameState?.diceValue}
-          canRoll={canRoll}
-          onRoll={handleRollDice}
-          isRolling={isRolling}
-        />
+        {canRoll && <button className="btn btn-gold" onClick={handleRollDice} style={{padding:'.6rem'}}>{t('rollDice')}</button>}
+        {isRolling && <span>{t('rolling')}</span>}
       </div>
 
       {/* Winner / Game Over Modal */}
@@ -367,10 +331,10 @@ function GamePage() {
           }}>
             <div style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>🏆</div>
             <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'var(--color-gold)', marginBottom: '0.5rem' }}>
-              Victory!
+              {t('victory')}!
             </h2>
             <p style={{ color: 'var(--color-muted)', fontSize: '0.85rem', marginBottom: '1rem' }}>
-              The match has ended!
+              {t('matchCompleted')}
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1.5rem' }}>
@@ -387,7 +351,7 @@ function GamePage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <span>{index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : '4️⃣'}</span>
                     <span style={{ fontWeight: '600', fontSize: '0.9rem' }}>
-                      {COLOR_EMOJI[w.color]} {match.players?.find(p => p.userId === w.userId)?.username || 'Player'}
+                      {COLOR_EMOJI[w.color]} {match.players?.find(p => p.userId === w.userId)?.username || t('player')}
                     </span>
                   </div>
                   <span style={{ fontSize: '0.75rem', color: 'var(--color-gold)' }}>
@@ -402,7 +366,7 @@ function GamePage() {
               onClick={() => navigate('home')}
               style={{ width: '100%', padding: '0.75rem' }}
             >
-              Back to Arena
+              {t('backToArena')}
             </button>
           </div>
         </div>
@@ -432,7 +396,7 @@ function GamePage() {
             padding: '0.5rem 1rem',
             borderBottom: '1px solid rgba(255,255,255,0.08)'
           }}>
-            <span style={{ fontWeight: '700', fontSize: '0.9rem' }}>Match Live Discussion</span>
+            <span style={{ fontWeight: '700', fontSize: '0.9rem' }}>{t('liveDiscussion')}</span>
             <button
               onClick={() => setShowChat(false)}
               style={{ background: 'none', border: 'none', color: 'var(--color-muted)', cursor: 'pointer', fontSize: '1.1rem' }}
@@ -449,5 +413,8 @@ function GamePage() {
   );
 }
 
+function PlayerRow({colors,gameState,user,t,isGameOver,canRoll,onRoll,isRolling}) {
+ const faces=['','⚀','⚁','⚂','⚃','⚄','⚅'];
+ return <div className="game-player-row">{colors.map(color=>{const p=gameState?.players?.find(x=>x.color===color);const isTurn=!!p&&!isGameOver&&gameState?.players?.[gameState.currentPlayerIndex]?.color===color;return <div key={color} className={`game-player-card ${isTurn?'current':''}`}><span className="player-dot" style={{background:PLAYER_COLOR_STYLES[color].bg}}/><span className="player-label">{p&&p.userId===user?.id?t('you'):p?.username||p?.first_name||(p?t('player'):t('noPlayer'))}</span><button type="button" className={`player-die ${isTurn&&isRolling?'dice-rolling':''}`} disabled={!(isTurn&&canRoll)} onClick={onRoll} aria-label={t('rollDice')}>{isTurn?(faces[gameState?.diceValue]||'🎲'):''}</button></div>})}</div>;
+}
 export default GamePage;
-

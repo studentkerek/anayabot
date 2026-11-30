@@ -6,7 +6,7 @@ const { createOrUpdateUser } = require('../database/db');
  * This is the ONLY trusted way to authenticate Telegram users
  */
 function verifyTelegramInitData(initData) {
-  if (!initData) return null;
+  if (!initData || !process.env.TELEGRAM_BOT_TOKEN) return null;
 
   try {
     const urlParams = new URLSearchParams(initData);
@@ -35,7 +35,7 @@ function verifyTelegramInitData(initData) {
     // Check expiry (1 hour)
     const authDate = parseInt(urlParams.get('auth_date') || '0');
     const now = Math.floor(Date.now() / 1000);
-    if (now - authDate > 3600) return null;
+    if (!Number.isFinite(authDate) || authDate > now + 60 || now - authDate > 3600) return null;
 
     const userParam = urlParams.get('user');
     if (!userParam) return null;
@@ -68,10 +68,10 @@ async function findOrCreateUser(telegramUser) {
 
 async function requireAuth(req, res, next) {
   const initData = req.headers['x-telegram-init-data'];
-  const isDev = !process.env.NODE_ENV || process.env.NODE_ENV === 'development' || !process.env.TELEGRAM_BOT_TOKEN;
+  const isDev = process.env.NODE_ENV !== 'production';
 
   // Handle browser guest access or dev bypass (allows web browser preview / testing outside Telegram)
-  const isGuest = !initData || initData === 'dev_bypass' || initData.startsWith('browser_guest') || !process.env.TELEGRAM_BOT_TOKEN;
+  const isGuest = isDev && (!initData || initData === 'dev_bypass' || initData.startsWith('browser_guest') || !process.env.TELEGRAM_BOT_TOKEN);
 
   if (isGuest) {
     const guestSuffix = (initData && initData.startsWith('browser_guest:'))
@@ -144,7 +144,7 @@ async function requireAdmin(req, res, next) {
 
 async function optionalAuth(req, res, next) {
   const initData = req.headers['x-telegram-init-data'];
-  const isDev = !process.env.NODE_ENV || process.env.NODE_ENV === 'development' || !process.env.TELEGRAM_BOT_TOKEN;
+  const isDev = process.env.NODE_ENV !== 'production';
 
   if (isDev && (!initData || initData === 'dev_bypass' || !process.env.TELEGRAM_BOT_TOKEN)) {
     try {

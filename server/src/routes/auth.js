@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { requireAuth, findOrCreateUser, verifyTelegramInitData } = require('../middleware/auth');
-const { findUserById } = require('../database/db');
+const { findUserById, setAppLanguage } = require('../database/db');
 
 function formatUserResponse(u) {
   return {
@@ -9,6 +9,8 @@ function formatUserResponse(u) {
     telegramId: u.telegram_id,
     telegram_id: u.telegram_id,
     username: u.username,
+    app_language: u.app_language || null,
+    language_code: u.language_code || null,
     firstName: u.first_name,
     first_name: u.first_name,
     lastName: u.last_name,
@@ -34,7 +36,7 @@ function formatUserResponse(u) {
 async function handleLogin(req, res) {
   try {
     const initData = req.headers['x-telegram-init-data'] || req.body?.initData;
-    const isDev = !process.env.NODE_ENV || process.env.NODE_ENV === 'development' || !process.env.TELEGRAM_BOT_TOKEN;
+    const isDev = process.env.NODE_ENV !== 'production';
 
     let telegramUser = null;
 
@@ -96,4 +98,10 @@ router.get('/me', requireAuth, async (req, res) => {
   }
 });
 
+router.put('/language', requireAuth, async (req,res)=>{
+  const lang=req.body?.language;
+  if(!['uz','ru','qq'].includes(lang)) return res.status(400).json({error:'Invalid language'});
+  try { await setAppLanguage(req.user.id || req.user._id,lang); res.json({language:lang}); }
+  catch(err){res.status(500).json({error:'Unable to save language'});}
+});
 module.exports = router;

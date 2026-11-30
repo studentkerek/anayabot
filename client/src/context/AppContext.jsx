@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { connectSocket, disconnectSocket, setInitData } from '../socket/socketClient';
 import api from '../services/api';
+import { translate } from '../i18n/translations';
 
 const AppContext = createContext(null);
 
@@ -12,6 +13,25 @@ export function AppProvider({ children }) {
   const [currentPage, setCurrentPage] = useState('home');
   const [pageParams, setPageParams] = useState({});
   const [initData, setInitDataState] = useState(null);
+  const [needsLanguage, setNeedsLanguage] = useState(false);
+  const [language, setLanguageState] = useState(() => {
+    try {
+      return localStorage.getItem('ludo_language') || 'uz';
+    } catch {
+      return 'uz';
+    }
+  });
+
+  const setLanguage = useCallback(async (lang) => {
+    setLanguageState(lang);
+    setNeedsLanguage(false);
+    try {
+      localStorage.setItem('ludo_language', lang);
+    } catch {}
+    try { await api.setLanguage(lang); return true; } catch { return false; }
+  }, []);
+
+  const t = useCallback((key, vars = {}) => translate(language, key, vars), [language]);
 
   const navigate = useCallback((page, params = {}) => {
     setCurrentPage(page);
@@ -23,7 +43,6 @@ export function AppProvider({ children }) {
     try {
       let tgInitData = '';
       
-      // Initialize Telegram WebApp SDK
       if (window.Telegram?.WebApp) {
         const tg = window.Telegram.WebApp;
         try {
@@ -38,7 +57,6 @@ export function AppProvider({ children }) {
         tgInitData = tg.initData || '';
       }
 
-      // Fallback for regular browser access (visiting directly outside Telegram)
       if (!tgInitData) {
         let guestId = '';
         try {
@@ -60,16 +78,23 @@ export function AppProvider({ children }) {
       const sock = connectSocket(tgInitData);
       setSocket(sock);
 
-      // Login / fetch user via Telegram initData
       try {
         const data = await api.login();
         setUser(data.user);
+        const saved=data.user?.app_language;
+        const detected=(data.user?.language_code || '').toLowerCase();
+        if (['uz','ru','qq'].includes(saved)) {
+          setNeedsLanguage(false);
+          setLanguageState(saved); try{localStorage.setItem('ludo_language',saved);}catch{}
+        } else {
+          let local;try{local=localStorage.getItem('ludo_language');}catch{}
+          setLanguageState(['uz','ru','qq'].includes(local)?local:detected.startsWith('ru')?'ru':detected.startsWith('kaa')?'qq':'uz');
+          setNeedsLanguage(true);
+        }
 
-        // Deep linking / start parameter routing
         const urlParams = new URLSearchParams(window.location.search);
         const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
         
-        // Extract start parameter from all possible Telegram delivery mechanisms
         const rawStartParam = window.Telegram?.WebApp?.initDataUnsafe?.start_param ||
                               urlParams.get('startapp') ||
                               urlParams.get('tgWebAppStartParam') ||
@@ -78,7 +103,6 @@ export function AppProvider({ children }) {
                               urlParams.get('matchId') ||
                               urlParams.get('join') || '';
 
-        // Extract path-based route fallback (e.g. /match/:id or /game/:id)
         let pathParam = '';
         const pathname = window.location.pathname || '';
         if (pathname.startsWith('/match/') || pathname.startsWith('/game/')) {
@@ -116,16 +140,12 @@ export function AppProvider({ children }) {
                     spectating: !isPlayer
                   });
                 } else if (matchData.status === 'waiting') {
-                  setCurrentPage('lobby');
-                  setPageParams({
-                    matchId: matchData.id,
-                    spectating: !isPlayer
-                  });
+                  setCurrentPage(isPlayer ? 'lobby' : 'join-match');
+                  setPageParams(isPlayer ? {matchId:matchData.id} : {roomCode:matchData.room_code});
                 } else {
                   setCurrentPage('home');
                 }
               } else {
-                // Show proper Match Not Found screen
                 setCurrentPage('match-not-found');
                 setPageParams({ requestedId: matchIdentifier });
               }
@@ -150,7 +170,6 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     initTelegram();
-
     return () => {
       disconnectSocket();
     };
@@ -166,7 +185,11 @@ export function AppProvider({ children }) {
       currentPage,
       pageParams,
       navigate,
-      initData
+      initData,
+      language,
+      needsLanguage,
+      setLanguage,
+      t
     }}>
       {children}
     </AppContext.Provider>

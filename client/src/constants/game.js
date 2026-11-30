@@ -16,10 +16,10 @@ export const COLOR_EMOJI = {
 };
 
 export const PLAYER_COLOR_STYLES = {
-  red: { bg: '#e53e3e', text: '#fff', light: 'rgba(229,62,62,0.15)', border: '#e53e3e' },
-  blue: { bg: '#3182ce', text: '#fff', light: 'rgba(49,130,206,0.15)', border: '#3182ce' },
-  green: { bg: '#38a169', text: '#fff', light: 'rgba(56,161,105,0.15)', border: '#38a169' },
-  yellow: { bg: '#d69e2e', text: '#fff', light: 'rgba(214,158,46,0.15)', border: '#d69e2e' }
+  red: { bg: '#ef2929', text: '#fff', light: 'rgba(229,62,62,0.15)', border: '#ef2929' },
+  blue: { bg: '#159de9', text: '#fff', light: 'rgba(49,130,206,0.15)', border: '#159de9' },
+  green: { bg: '#09aa51', text: '#fff', light: 'rgba(56,161,105,0.15)', border: '#09aa51' },
+  yellow: { bg: '#e9bc13', text: '#fff', light: 'rgba(214,158,46,0.15)', border: '#e9bc13' }
 };
 
 export const TOKEN_STATUS = {

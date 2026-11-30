@@ -197,9 +197,9 @@ function getValidMoves(gameState, color, diceValue) {
       if (newPos !== null) {
         validMoves.push({
           tokenId: token.id,
-          type: newPos >= HOME_COLUMN_START[color] ? 'enter_home_column' : 'move',
+          type: newPos === HOME_COLUMN_START[color] + HOME_STRETCH_SIZE ? 'finish' : newPos >= HOME_COLUMN_START[color] ? 'enter_home_column' : 'move',
           from: token.boardPosition,
-          to: newPos
+          to: newPos === HOME_COLUMN_START[color] + HOME_STRETCH_SIZE ? 'center' : newPos
         });
       }
     }
@@ -251,7 +251,7 @@ function calculateNewPosition(color, currentPos, diceValue) {
   const newStepsFromStart = stepsFromStart + diceValue;
 
   // Check if entering home column (last 6 steps before center)
-  const stepsToHomeEntry = ((homeEntry - entryPoint + BOARD_SIZE) % BOARD_SIZE) + 1;
+  const stepsToHomeEntry = (homeEntry - entryPoint + BOARD_SIZE) % BOARD_SIZE;
   
   if (newStepsFromStart > stepsToHomeEntry + HOME_STRETCH_SIZE) {
     return null; // Overshoot
@@ -438,6 +438,7 @@ function advanceTurn(gameState, lastDiceValue) {
 function getPublicGameState(gameState) {
   return {
     phase: gameState.phase,
+    players: gameState.players.map(p=>({userId:p.userId,username:p.username,first_name:p.first_name,color:p.color})),
     currentPlayerIndex: gameState.currentPlayerIndex,
     currentPlayerId: getCurrentPlayer(gameState)?.userId,
     turnNumber: gameState.turnNumber,

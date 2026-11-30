@@ -1,9 +1,11 @@
 const TelegramBot = require('node-telegram-bot-api');
+const {scope,langOf,tr,localize,optionsLocal}=require('./locale');
 const {
   findUserByTelegramId,
   getLeaderboardUsers,
   models,
-  memoryStore
+  memoryStore,
+  setAppLanguage
 } = require('../database/db');
 const { findOrCreateUser } = require('../middleware/auth');
 const {
@@ -145,6 +147,7 @@ async function isGroupAdmin(chatId, userId) {
  */
 async function safeSendMessage(chatId, text, options = {}) {
   if (!bot) return null;
+  text=localize(text); options=optionsLocal(options);
 
   try {
     return await bot.sendMessage(chatId, text, options);
@@ -171,6 +174,7 @@ async function safeSendMessage(chatId, text, options = {}) {
  */
 async function safeEditMessage(chatId, messageId, text, options = {}) {
   if (!bot) return null;
+  text=localize(text); options=optionsLocal(options);
   try {
     return await bot.editMessageText(text, {
       chat_id: chatId,
@@ -254,7 +258,7 @@ function buildLobbyKeyboard(match, currentCount = 1) {
   // Row 2: Watch / Spectate
   if (httpsUrl) {
     keyboard.push([
-      { text: '👁 Watch Match', url: httpsUrl }
+      { text: '👁 Watch Match', url: `https://t.me/${BOT_USERNAME.replace(/^@/,'')}?start=${encodeURIComponent(match.id)}` }
     ]);
   } else {
     keyboard.push([
@@ -282,17 +286,17 @@ function buildLobbyKeyboard(match, currentCount = 1) {
  */
 function buildGroupWelcomeKeyboard() {
   const httpsUrl = getValidWebAppUrl();
-  const directLink = `https://t.me/${BOT_USERNAME}`;
+  const directLink = `https://t.me/${BOT_USERNAME.replace(/^@/,'')}`;
 
   const keyboard = [];
 
   if (httpsUrl) {
     keyboard.push([
-      { text: '🎮 Play Ludo', url: httpsUrl },
-      { text: '👁 Watch Live Matches', url: getValidWebAppUrl('?page=spectate') }
+      { text: '🎮 Play Ludo', url: directLink },
+      { text: '👁 Watch Live Matches', callback_data: 'group_matches' }
     ]);
     keyboard.push([
-      { text: '🏆 Leaderboard', url: getValidWebAppUrl('?page=leaderboard') },
+      { text: '🏆 Leaderboard', callback_data: 'group_leaderboard' },
       { text: '📖 How to Play', callback_data: 'how_to_play' }
     ]);
   } else {
@@ -326,6 +330,19 @@ function initializeBot() {
 
   try {
     bot = new TelegramBot(token, { polling: true });
+    const runLocalized = async (msg,fn) => {
+      let language='uz';
+      if(!isGroupChat(msg.chat)) { try { language=langOf((await findUserByTelegramId(msg.from.id))||msg.from); } catch { language=langOf(msg.from); } }
+      return scope.run(language,fn);
+    };
+    const onTextOriginal=bot.onText.bind(bot);
+    bot.onText=(regex,handler)=>onTextOriginal(regex,(msg,match)=>runLocalized(msg,()=>handler(msg,match)).catch(e=>console.warn('Localized command:',e.message)));
+    const answerOriginal=bot.answerCallbackQuery.bind(bot);
+    bot.answerCallbackQuery=(id,opts={})=>answerOriginal(id,opts.text?{...opts,text:localize(opts.text)}:opts);
+    const languageKeyboard={inline_keyboard:[[{text:'O‘zbekcha',callback_data:'lang:uz'},{text:'Русский',callback_data:'lang:ru'},{text:'Qaraqalpaqsha',callback_data:'lang:qq'}]]};
+    bot.onText(/^\/language(?:@\w+)?$/,async msg=>safeSendMessage(msg.chat.id,'Tilni tanlang / Выберите язык / Tildi tańlań',{reply_markup:languageKeyboard}));
+    const welcome=()=>tr('🎲 Ludo Arena-ga xush kelibsiz!\n\nDo‘stlaringiz bilan 2–4 kishilik Ludo o‘ynang. Jonli o‘yin, chat va reyting mavjud.\n\nO‘yinni boshlash uchun tugmani bosing.','🎲 Добро пожаловать в Ludo Arena!\n\nИграйте с друзьями в Ludo на 2–4 игроков. Доступны живые матчи, чат и рейтинг.\n\nНажмите кнопку, чтобы играть.','🎲 Ludo Arenaǵa xosh keldińiz!\n\nDoslarıńız benen 2–4 adam bolıp Ludo oynań. Janlı oyınlar, chat hám reyting bar.\n\nOyındı baslaw ushın túymeni basıń.');
+
 
     bot.on('polling_error', (error) => {
       if (error.message && error.message.includes('409 Conflict')) {
@@ -428,17 +445,7 @@ function initializeBot() {
 
       // Group Chat Welcome
       if (isGroupChat(msg.chat)) {
-        const groupWelcomeText =
-          `🎲 Welcome to Ludo Arena!\n\n` +
-          `Hey everyone! Ready for multiplayer Ludo?\n\n` +
-          `Play with your friends, invite other players and watch live matches.\n\n` +
-          `Features:\n` +
-          `🎮 2–4 Player Multiplayer Ludo\n` +
-          `👁 Live Spectator Mode\n` +
-          `💬 Live Comments and Reactions\n` +
-          `🏆 Leaderboards and XP\n` +
-          `🔥 Competitive Matches`;
-
+        const groupWelcomeText=welcome();
         return safeSendMessage(chatId, groupWelcomeText, {
           reply_markup: buildGroupWelcomeKeyboard()
         });
@@ -476,26 +483,19 @@ function initializeBot() {
       const webAppUrl = getValidWebAppUrl();
       const clientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
 
-      let welcomeText =
-        `🎲 *Welcome to Ludo Arena!*\n\n` +
-        `Hey ${telegramUser.first_name}! Ready for multiplayer Ludo on Telegram?\n\n` +
-        `✨ *Features:*\n` +
-        `🎮 2 to 4 Players Live Arena\n` +
-        `👁 Spectator Mode with Real-Time View\n` +
-        `💬 Live Chat & Emoji Reactions\n` +
-        `🏆 Competitive Rankings & XP`;
-
-      const sendOptions = { parse_mode: 'Markdown' };
+      let welcomeText = welcome();
+      const sendOptions = {};
 
       if (webAppUrl) {
-        welcomeText += `\n\nTap *Play Ludo Arena* below to jump into the action!`;
+
         sendOptions.reply_markup = {
           inline_keyboard: [
             [{ text: '🎲 Play Ludo Arena', web_app: { url: webAppUrl } }],
             [
               { text: '👁 Spectate Matches', web_app: { url: getValidWebAppUrl('?page=spectate') } },
               { text: '🏆 Leaderboard', web_app: { url: getValidWebAppUrl('?page=leaderboard') } }
-            ]
+            ],
+            ...languageKeyboard.inline_keyboard
           ]
         };
       } else {
@@ -636,7 +636,7 @@ function initializeBot() {
 
         await safeSendMessage(
           chatId,
-          `✅ @${msg.from.username || msg.from.first_name} joined match \`${updatedMatch.room_code}\`! (${updatedMatch.players.length}/${updatedMatch.max_players})`,
+          `✅ ${msg.from.username ? '@'+msg.from.username : msg.from.first_name} — ${tr('o‘yinga qo‘shildi','вошёл в матч','oyınǵa qosıldı')} (${updatedMatch.players.length}/${updatedMatch.max_players})`,
           { parse_mode: 'Markdown' }
         );
       } catch (err) {
@@ -718,7 +718,7 @@ function initializeBot() {
 
         const httpsUrl = getValidWebAppUrl('?page=spectate');
         const keyboard = httpsUrl
-          ? { inline_keyboard: [[{ text: '👁 Open Spectator Lounge', url: httpsUrl }]] }
+          ? { inline_keyboard: [[isGroupChat(msg.chat)?{ text: '👁 Open Spectator Lounge',url:`https://t.me/${BOT_USERNAME.replace(/^@/,'')}`}:{ text: '👁 Open Spectator Lounge',web_app:{url:httpsUrl}}]] }
           : undefined;
 
         await safeSendMessage(
@@ -860,29 +860,8 @@ function initializeBot() {
     // =========================================================================
     // COMMAND: /help or /rules
     // =========================================================================
-    const handleHelp = async (msg) => {
-      await safeSendMessage(
-        msg.chat.id,
-        `📖 *Ludo Arena Group Gaming Guide*\n\n` +
-        `*Group Commands:*\n` +
-        `• /newgame [2|3|4] — Create a match lobby in this group\n` +
-        `• /ludo — Shortcut to create a 4-player game lobby\n` +
-        `• /join — Join the waiting match in this group\n` +
-        `• /watch — Spectate active games live\n` +
-        `• /matches — List active matches in this group\n` +
-        `• /leaderboard — Global player rankings\n` +
-        `• /profile — View your stats and XP\n` +
-        `• /cancel — Cancel the waiting match (Host/Admin)\n` +
-        `• /help — Show this guide\n\n` +
-        `*Rules of Play:*\n` +
-        `• 2, 3, or 4 players compete on the classic Ludo cross.\n` +
-        `• Roll a 6 to bring a token out of the home yard.\n` +
-        `• Land on an opponent's token to capture it and send it home!\n` +
-        `• Star cells (⭐) and home paths are safe zones.\n` +
-        `• First player to bring all 4 tokens to the center wins!`,
-        { parse_mode: 'Markdown' }
-      );
-    };
+    const rules=()=>tr('📖 Ludo qoidalari\n1. Dona uyidan chiqishi uchun 6 tushishi kerak.\n2. Yulduzli kataklar xavfsiz.\n3. Raqib donasiga tushsangiz, u uyiga qaytadi.\n4. Barcha 4 donani markazga olib kirgan o‘yinchi g‘olib.\n\n/newgame 2–4 — xona yaratish\n/join — qo‘shilish\n/watch — tomosha qilish\n/leaderboard — reyting\n/profile — profil\n/cancel — bekor qilish\n/language — til', '📖 Правила Ludo\n1. Для выхода фишки нужна шестёрка.\n2. Клетки со звёздами безопасны.\n3. При взятии фишка соперника возвращается домой.\n4. Побеждает тот, кто первым приведёт четыре фишки в центр.\n\n/newgame 2–4 — создать комнату\n/join — войти\n/watch — смотреть\n/leaderboard — рейтинг\n/profile — профиль\n/cancel — отмена\n/language — язык','📖 Ludo qáǵıydaları\n1. Donanı úyden shıǵarıw ushın 6 túsiwi kerek.\n2. Juldızlı kataklar qáwipsiz.\n3. Qarsılas donasına tússeńiz, ol úyine qaytadı.\n4. 4 donanı orayǵa birinshi alıp kirgen oyınshı jeńedi.\n\n/newgame 2–4 — bólme jasaw\n/join — qosılıw\n/watch — tamashalaw\n/leaderboard — reyting\n/profile — profil\n/cancel — biykarlaw\n/language — til');
+    const handleHelp = async (msg) => safeSendMessage(msg.chat.id,rules());
 
     bot.onText(/\/help(?:@\w+)?/, handleHelp);
     bot.onText(/\/rules(?:@\w+)?/, handleHelp);
@@ -961,27 +940,20 @@ function initializeBot() {
     // =========================================================================
     // CALLBACK QUERY HANDLER (In-place Telegram button interactions)
     // =========================================================================
-    bot.on('callback_query', async (queryObj) => {
+    bot.on('callback_query', (queryObj) => runLocalized({chat:queryObj.message?.chat,from:queryObj.from},async () => {
       const data = queryObj.data || '';
       const chatId = queryObj.message?.chat?.id;
       const messageId = queryObj.message?.message_id;
       const fromUser = queryObj.from;
 
       try {
-        // --- 1. How to play callback ---
-        if (data === 'how_to_play') {
-          await bot.answerCallbackQuery(queryObj.id, { text: 'Opening rules...' });
-          return safeSendMessage(
-            chatId,
-            `📖 *How to Play Ludo Arena:*\n\n` +
-            `1. Roll a 6 to release a token from home.\n` +
-            `2. Move clockwise around the circuit.\n` +
-            `3. Landing on an opponent captures their token!\n` +
-            `4. Safe spots (⭐) protect tokens from capture.\n` +
-            `5. Guide all 4 tokens into the center to WIN! 🏆`,
-            { parse_mode: 'Markdown' }
-          );
+        if(/^lang:(uz|ru|qq)$/.test(data)) {
+          const lang=data.split(':')[1];
+          const u=await findOrCreateUser(fromUser); await setAppLanguage(u.id||u._id,lang);
+          return scope.run(lang,async()=>{await bot.answerCallbackQuery(queryObj.id);await safeSendMessage(chatId,tr('Til saqlandi. /start yuboring.','Язык сохранён. Отправьте /start.','Til saqlandı. /start jiberiń.'));});
         }
+        // --- 1. How to play callback ---
+        if (data === 'how_to_play') {await bot.answerCallbackQuery(queryObj.id);return safeSendMessage(chatId,rules());}
 
         // --- 2. Leaderboard callback ---
         if (data === 'group_leaderboard') {
@@ -1009,7 +981,7 @@ function initializeBot() {
         // --- 4. New game shortcut button ---
         if (data === 'new_group_game') {
           await bot.answerCallbackQuery(queryObj.id);
-          return handleNewGame(queryObj.message, null);
+          return handleNewGame({...queryObj.message,from:fromUser}, null);
         }
 
         // --- 5. Watch match info callback ---
@@ -1177,7 +1149,7 @@ function initializeBot() {
           await bot.answerCallbackQuery(queryObj.id, { text: 'An error occurred.' }).catch(() => {});
         } catch (e) {}
       }
-    });
+    }).catch(e=>console.warn('Localized callback:',e.message)));
 
     console.log('✅ Telegram bot listening and group commands registered');
     return bot;

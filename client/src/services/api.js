@@ -49,6 +49,7 @@ class ApiService {
   // Auth
   login() { return this.post('/auth/login'); }
   getMe() { return this.get('/auth/me'); }
+  setLanguage(language) {return this.put('/auth/language',{language});}
 
   // Matches
   getMatches() { return this.get('/matches'); }

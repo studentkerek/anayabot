@@ -4,7 +4,7 @@ import api from '../services/api';
 import { SOCKET_EVENTS, PLAYER_COLOR_STYLES, COLOR_EMOJI } from '../constants/game';
 
 function LobbyPage() {
-  const { user, socket, navigate, pageParams } = useApp();
+  const { user, socket, navigate, pageParams, t } = useApp();
   const { matchId } = pageParams;
   
   const [match, setMatch] = useState(null);
@@ -74,7 +74,7 @@ function LobbyPage() {
       await api.startMatch(matchId);
       navigate('game', { matchId });
     } catch (err) {
-      alert(err.message || 'Failed to start match');
+      alert(t('failedStart'));
     } finally {
       setStarting(false);
     }
@@ -83,15 +83,20 @@ function LobbyPage() {
   const leaveMatch = async () => {
     try {
       await api.leaveMatch(matchId);
-      socket?.emit(SOCKET_EVENTS.LEAVE_MATCH_ROOM);
+      socket?.emit(SOCKET_EVENTS.LEAVE_MATCH_ROOM,{matchId});
     } catch (err) {}
     navigate('home');
   };
 
-  const copyRoomCode = () => {
-    navigator.clipboard.writeText(match?.room_code || '').catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const copyRoomCode = async () => {
+    try { await navigator.clipboard.writeText(match?.room_code || ''); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { window.prompt(t('roomCode'), match?.room_code || ''); }
+  };
+  const inviteFriends = () => {
+    const bot = (import.meta.env.VITE_BOT_USERNAME || 'LudoSostav_bot').replace(/^@/, '');
+    const url = `https://t.me/${bot}?start=${encodeURIComponent(match.id)}`;
+    const share = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(t('inviteText', {code:match.room_code}))}`;
+    if (window.Telegram?.WebApp?.openTelegramLink) window.Telegram.WebApp.openTelegramLink(share);
+    else window.open(share, '_blank', 'noopener,noreferrer');
   };
 
   if (loading) {
@@ -105,9 +110,9 @@ function LobbyPage() {
   if (!match) {
     return (
       <div className="page" style={{ textAlign: 'center', paddingTop: '4rem' }}>
-        <p>Match not found</p>
+        <p>{t('matchNotFound')}</p>
         <button className="btn btn-primary" onClick={() => navigate('home')} style={{ marginTop: '1rem' }}>
-          Go Home
+          {t('goHome')}
         </button>
       </div>
     );
@@ -129,13 +134,13 @@ function LobbyPage() {
         </button>
         <div>
           <h1 style={{ fontSize: '1.1rem', fontWeight: '700' }}>{match.name}</h1>
-          <p style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>Waiting for players...</p>
+          <p style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>{t('waitingPlayers')}</p>
         </div>
       </div>
 
       {/* Room code */}
       <div className="card" style={{ textAlign: 'center', marginBottom: '1rem' }}>
-        <p style={{ fontSize: '0.8rem', color: 'var(--color-muted)', marginBottom: '0.5rem' }}>Room Code</p>
+        <p style={{ fontSize: '0.8rem', color: 'var(--color-muted)', marginBottom: '0.5rem' }}>{t('roomCode')}</p>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem' }}>
           <span style={{
             fontSize: '2rem',
@@ -158,18 +163,19 @@ function LobbyPage() {
               fontSize: '0.8rem'
             }}
           >
-            {copied ? '✓ Copied!' : '📋 Copy'}
+            {copied ? `✓ ${t('copied')}` : `📋 ${t('copy')}`}
           </button>
         </div>
         <p style={{ fontSize: '0.75rem', color: 'var(--color-muted)', marginTop: '0.5rem' }}>
-          Share this code with friends to invite them
+          {t('shareCode')}
         </p>
+        <button className="btn btn-secondary" style={{width:'100%',marginTop:'0.7rem'}} onClick={inviteFriends}>✉️ {t('invite')}</button>
       </div>
 
       {/* Players */}
       <div className="card" style={{ marginBottom: '1rem' }}>
         <h3 style={{ fontSize: '0.9rem', fontWeight: '700', marginBottom: '1rem', color: 'var(--color-muted)' }}>
-          Players ({players.length}/{match.max_players})
+          {t('players')} ({players.length}/{match.max_players})
         </h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
           {players.map((player, i) => {
@@ -200,15 +206,15 @@ function LobbyPage() {
                 </div>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: '600', fontSize: '0.9rem' }}>
-                    {player.username ? `@${player.username}` : player.first_name || 'Player'}
-                    {isMe && <span style={{ color: 'var(--color-gold)', fontSize: '0.7rem', marginLeft: '0.4rem' }}>(You)</span>}
-                    {i === 0 && <span style={{ color: 'var(--color-muted)', fontSize: '0.7rem', marginLeft: '0.4rem' }}>👑 Host</span>}
+                    {player.username ? `@${player.username}` : player.first_name || t('player')}
+                    {isMe && <span style={{ color: 'var(--color-gold)', fontSize: '0.7rem', marginLeft: '0.4rem' }}>({t('you')})</span>}
+                    {i === 0 && <span style={{ color: 'var(--color-muted)', fontSize: '0.7rem', marginLeft: '0.4rem' }}>👑 {t('host')}</span>}
                   </div>
                   <div style={{ fontSize: '0.75rem', color: style.bg, textTransform: 'capitalize' }}>
-                    {player.color} team
+                    {t(player.color)} {t('team')}
                   </div>
                 </div>
-                <div style={{ fontSize: '0.8rem', color: '#48c78e' }}>✓ Ready</div>
+                <div style={{ fontSize: '0.8rem', color: '#48c78e' }}>✓ {t('ready')}</div>
               </div>
             );
           })}
@@ -236,7 +242,7 @@ function LobbyPage() {
               }}>
                 ?
               </div>
-              <span style={{ color: 'var(--color-muted)', fontSize: '0.85rem' }}>Waiting for player...</span>
+              <span style={{ color: 'var(--color-muted)', fontSize: '0.85rem' }}>{t('waitingPlayer')}</span>
             </div>
           ))}
         </div>
@@ -251,13 +257,13 @@ function LobbyPage() {
             disabled={!canStart || starting}
             style={{ width: '100%', padding: '1rem' }}
           >
-            {starting ? 'Starting...' : 
-             canStart ? '🚀 Start Match' : 
-             '⏳ Need at least 2 players'}
+            {starting ? t('starting') : 
+             canStart ? `🚀 ${t('startMatch')}` : 
+             `⏳ ${t('needTwo')}`}
           </button>
         ) : (
           <div className="card" style={{ textAlign: 'center', color: 'var(--color-muted)' }}>
-            Waiting for the host to start the match...
+            {t('waitingHost')}
           </div>
         )}
         <button
@@ -265,7 +271,7 @@ function LobbyPage() {
           onClick={leaveMatch}
           style={{ width: '100%' }}
         >
-          Leave Lobby
+          {t('leaveLobby')}
         </button>
       </div>
     </div>

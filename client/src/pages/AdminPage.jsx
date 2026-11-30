@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import api from '../services/api';
 
 function AdminPage() {
-  const { user, navigate } = useApp();
+  const { user, navigate, t } = useApp();
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -31,23 +31,23 @@ function AdminPage() {
   };
 
   const handleBanUser = async (userId) => {
-    if (!window.confirm('Are you sure you want to ban this user?')) return;
+    if (!window.confirm(t('confirmBan'))) return;
     try {
       await api.banUser(userId, banReason || 'Terms Violation');
-      alert('User has been banned.');
+      alert(t('banDone'));
       fetchAdminData();
     } catch (err) {
-      alert(err.message || 'Failed to ban user');
+      alert(t('banFailed'));
     }
   };
 
   const handleUnbanUser = async (userId) => {
     try {
       await api.unbanUser(userId);
-      alert('User ban removed.');
+      alert(t('unbanDone'));
       fetchAdminData();
     } catch (err) {
-      alert(err.message || 'Failed to unban user');
+      alert(t('unbanFailed'));
     }
   };
 
@@ -61,8 +61,8 @@ function AdminPage() {
           ←
         </button>
         <div>
-          <h1 style={{ fontSize: '1.2rem', fontWeight: '700' }}>🛡️ Admin Dashboard</h1>
-          <p style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>Authorized Platform Moderation</p>
+          <h1 style={{ fontSize: '1.2rem', fontWeight: '700' }}>🛡️ {t('adminTitle')}</h1>
+          <p style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>{t('adminDesc')}</p>
         </div>
       </div>
 
@@ -78,35 +78,35 @@ function AdminPage() {
               <div style={{ fontSize: '1.3rem', fontWeight: '800', color: 'var(--color-text)' }}>
                 {stats?.users?.total || 0}
               </div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>Registered Users</div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>{t('registeredUsers')}</div>
             </div>
             <div className="card" style={{ textAlign: 'center', padding: '0.75rem' }}>
               <div style={{ fontSize: '1.3rem', fontWeight: '800', color: '#48c78e' }}>
                 {stats?.matches?.active || 0}
               </div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>Live Matches</div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>{t('liveMatches')}</div>
             </div>
             <div className="card" style={{ textAlign: 'center', padding: '0.75rem' }}>
               <div style={{ fontSize: '1.3rem', fontWeight: '800', color: 'var(--color-gold)' }}>
                 {stats?.matches?.completed || 0}
               </div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>Completed</div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--color-muted)' }}>{t('completed')}</div>
             </div>
           </div>
 
           {/* User Management */}
           <div>
-            <h2 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.75rem' }}>User Directory</h2>
+            <h2 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '0.75rem' }}>{t('userDirectory')}</h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               {users.map(u => (
                 <div key={u.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
                     <div style={{ fontWeight: '600', fontSize: '0.85rem' }}>
                       {u.first_name} {u.username ? `(@${u.username})` : ''}
-                      {u.is_banned && <span style={{ color: '#e53e3e', fontSize: '0.7rem', marginLeft: '6px' }}>[BANNED]</span>}
+                      {u.is_banned && <span style={{ color: '#e53e3e', fontSize: '0.7rem', marginLeft: '6px' }}>[{t('banned')}]</span>}
                     </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>
-                      ID: {u.id.substring(0, 8)}... • {u.total_matches || 0} matches • {u.wins || 0} wins
+                      ID: {u.id.substring(0, 8)}... • {u.total_matches || 0} {t('matches')} • {u.wins || 0} {t('wins')}
                     </div>
                   </div>
 
@@ -117,7 +117,7 @@ function AdminPage() {
                         onClick={() => handleUnbanUser(u.id)}
                         style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
                       >
-                        Unban
+                        {t('unban')}
                       </button>
                     ) : (
                       <button
@@ -125,7 +125,7 @@ function AdminPage() {
                         onClick={() => handleBanUser(u.id)}
                         style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem', background: '#e53e3e' }}
                       >
-                        Ban
+                        {t('ban')}
                       </button>
                     )}
                   </div>

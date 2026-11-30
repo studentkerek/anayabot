@@ -9,6 +9,7 @@ const UserSchema = new mongoose.Schema({
   last_name: { type: String, default: null },
   photo_url: { type: String, default: null },
   language_code: { type: String, default: 'en' },
+  app_language: { type: String, enum: ['uz','ru','qq'], default: null },
   is_admin: { type: Boolean, default: false },
   is_banned: { type: Boolean, default: false },
   ban_reason: { type: String, default: null },

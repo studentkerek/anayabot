@@ -1,7 +1,7 @@
 const { 
   processDiceRoll, 
   processMove, 
-  getPublicGameState 
+  getPublicGameState, getValidMoves 
 } = require('../game/ludoEngine');
 const { 
   getGameState, 
@@ -33,8 +33,8 @@ function initializeSocketHandlers(io) {
   io.use(async (socket, next) => {
     try {
       const initData = socket.handshake.auth?.initData;
-      const isDev = !process.env.NODE_ENV || process.env.NODE_ENV === 'development' || !process.env.TELEGRAM_BOT_TOKEN;
-      const isGuest = !initData || initData === 'dev_bypass' || initData.startsWith('browser_guest') || !process.env.TELEGRAM_BOT_TOKEN;
+      const isDev = process.env.NODE_ENV !== 'production';
+      const isGuest = isDev && (!initData || initData === 'dev_bypass' || initData.startsWith('browser_guest') || !process.env.TELEGRAM_BOT_TOKEN);
 
       // Development / Browser guest bypass
       if (isGuest) {
@@ -59,7 +59,7 @@ function initializeSocketHandlers(io) {
       }
 
       const telegramUser = verifyTelegramInitData(initData);
-      if (!telegramUser) {
+      if (!telegramUser || telegramUser.is_bot) {
         return next(new Error('Invalid authentication'));
       }
 
@@ -119,7 +119,8 @@ function initializeSocketHandlers(io) {
         socket.emit('match_joined', {
           match,
           gameState: gameState ? getPublicGameState(gameState) : null,
-          role
+          role,
+          validMoves: gameState?.diceRolled && gameState.players?.[gameState.currentPlayerIndex]?.userId===socket.userId ? getValidMoves(gameState,gameState.players[gameState.currentPlayerIndex].color,gameState.diceValue) : []
         });
 
         // Notify others
@@ -136,7 +137,7 @@ function initializeSocketHandlers(io) {
       }
     });
 
-    socket.on('leave_match_room', async ({ matchId }) => {
+    socket.on('leave_match_room', async ({ matchId } = {}) => {
       try {
         socket.leave(`match:${matchId}`);
         
