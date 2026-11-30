@@ -1,0 +1,15 @@
+LUDO ARENA — O‘ZBEKCHA, RUSCHA, QORAQALPOQCHA
+
+GitHub va Railway orqali yangilash:
+1. ZIP arxivni kompyuterda alohida papkaga oching.
+2. https://github.com/studentkerek/anayabot sahifasiga kiring. Add file > Upload files.
+3. ZIP ichidagi client, server, shared, scripts papkalari va ildizdagi fayllarni repository ildiziga yuklang. Ularni yana bir anayabot papkasi ichiga joylamang. Dockerfile ham ildizda tursin. Commit changes tugmasini bosing.
+4. Railway ludo-arena-server > Settings: Root Directory /; Dockerfile; Custom Build Command va Custom Start Command bo‘sh. Avvalgi ishlayotgan sozlamalarni saqlang.
+5. Variables: TELEGRAM_BOT_TOKEN (eski token), TELEGRAM_BOT_USERNAME=LudoSostav_bot, TELEGRAM_MINI_APP_SHORT_NAME (avvalgi qiymat), NODE_ENV=production, WEB_APP_URL va CLIENT_URL=https://ludo-arena-server-production.up.railway.app, VITE_SERVER_URL (avvalgi manzil), VITE_BOT_USERNAME=LudoSostav_bot. PORT avvalgi ishlayotgan qiymatida. Tokenni GitHubga yuklamang.
+6. GitHub commitdan keyin Railway yangi deployni avtomatik boshlashi mumkin; agar kerak bo‘lsa Deploy bosing. Build logda client/dist/index.html hosil bo‘lishini tekshiring.
+7. Telegramdagi @LudoSostav_bot botiga /start yuboring. Til tugmalari yoki /language orqali tilni tanlang. Mini Appni oching. Ikki alohida Telegram hisobida xona yaratish, xona kodi yoki taklif orqali kirish, kubik, dona yurishi, chat, qayta kirish va g‘alabani tekshiring.
+8. MongoDB ulanmagan bo‘lsa, ma’lumotlar RAMda saqlanadi va Railway qayta ishga tushganda o‘chishi mumkin. Doimiy profil, reyting va til tanlovi uchun MONGODB_URI ni Railway Variables da sozlash kerak.
+
+Muhim: ishlab chiqarish rejimida Telegram imzosi tekshiriladi; oddiy brauzerda botni ochish havolasi chiqadi. Bu avvalgi guest autentifikatsiya bilan bog‘liq xavfni kamaytiradi. O‘yin 2–4 real o‘yinchi uchun; kompyuter raqibi va ovozli qo‘ng‘iroq bu versiyada qo‘shilmagan. Dizayn namunadan ilhomlangan original CSS, Ludo King aktivlari ko‘chirilmagan. Guruh botining umumiy xabarlari o‘zbekcha; shaxsiy bot tili tanlanadi. Ba’zi past darajali server xato tafsilotlari inglizcha qolishi mumkin.
+
+Sinov: serverning 10 ta mavjud o‘yin testi, 52 katak geometriyasi, uchta lug‘at kalitlari, aniq yakuniy yurish va JS/JSX sintaksisi tekshirildi. npm paketlari bu muhitda mavjud emasligi sabab to‘liq Vite build va Railway/Telegram multiplayer sinovi bajarilmadi. Avval Railway yangi deploymentini tekshiring; xato bo‘lsa avvalgi ishlagan deploymentga qaytish mumkin. Upstream loyiha litsenziyasini ommaviy tarqatishdan avval tekshiring.
