@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import HomePage from './pages/HomePage';
+import TournamentPage from './pages/TournamentPage';
 import CreateMatchPage from './pages/CreateMatchPage';
 import JoinMatchPage from './pages/JoinMatchPage';
 import LobbyPage from './pages/LobbyPage';
@@ -44,6 +45,7 @@ function AppContent() {
   const renderPage = () => {
     switch (currentPage) {
       case 'home': return <HomePage />;
+      case 'tournaments': return <TournamentPage />;
       case 'create-match': return <CreateMatchPage />;
       case 'join-match': return <JoinMatchPage />;
       case 'lobby': return <LobbyPage />;

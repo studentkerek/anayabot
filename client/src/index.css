@@ -145,3 +145,17 @@ body {
 .player-die{width:44px;height:44px;flex-shrink:0;border:2px solid #d5b34b;border-radius:8px;background:linear-gradient(#f1c7ce,#fdf5ed);font-size:34px;line-height:1;color:#112c40;display:grid;place-items:center;padding:0;}
 .player-die:not(:disabled){background:linear-gradient(#fff,#e5e9ec);cursor:pointer;box-shadow:0 0 10px #ffe975;}
 @media(max-width:340px){.game-player-row{gap:5%;margin:6px 0}.player-die{width:36px;height:36px;font-size:28px}.game-player-card{padding:4px;gap:4px}.game-player-card .player-dot{width:14px;height:14px}}
+
+/* V3 live match effects */
+.token-ready .pawn-body{outline:3px solid #ffef39;outline-offset:1px;box-shadow:0 0 12px 5px #ffe900;}
+.token-ready{animation:ready-token .5s ease-in-out infinite alternate;z-index:30!important;}
+@keyframes ready-token{0%{filter:brightness(1.15) drop-shadow(0 0 3px white)}100%{filter:brightness(1.55) drop-shadow(0 0 9px #ffef39)}}
+.game-player-card{position:relative;}
+.player-reaction{position:absolute;top:-24px;left:44%;font-size:30px;z-index:15;pointer-events:none;}
+.player-reaction:not(:empty){animation:reaction-pop 2.3s ease both;}
+@keyframes reaction-pop{0%{opacity:0;transform:scale(.4) translateY(12px)}15%{opacity:1;transform:scale(1.2) translateY(-3px)}80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-12px)}}
+.dice-slow{animation:dice-tumble .95s cubic-bezier(.15,.7,.3,1) both;}
+@keyframes dice-tumble{0%{transform:rotate(0) scale(.88)}25%{transform:rotate(180deg) scale(1.12)}65%{transform:rotate(320deg) scale(1.08)}100%{transform:rotate(360deg) scale(1)}}
+.turn-clock{display:flex;align-items:center;gap:10px;margin-top:5px;font-size:.8rem;color:#405779}.turn-clock strong{color:#b45b05;font-size:1rem;}.eliminated-text{color:#c62828;font-weight:bold;}.eliminated-card{opacity:.45;}
+
+.league-chip{display:inline-block;padding:6px 14px;margin:8px auto;border-radius:30px;background:#ffffff30;color:#fff;font-weight:800;border:1px solid #ffe797}.profile-league{background:#fff4cf;color:#72480a}.tournament-card{display:flex;flex-direction:column;gap:8px}.tournament-round{padding:9px;border:1px solid #c9def3;border-radius:10px}.tournament-pair{padding:8px 0;border-bottom:1px solid #e8eef5;font-size:13px;display:flex;flex-direction:column;gap:5px}.tournament-pair:last-child{border:0}.tournament-pair .btn{padding:5px 10px;font-size:12px}

@@ -1,7 +1,7 @@
 const { 
   processDiceRoll, 
   processMove, 
-  getPublicGameState, getValidMoves 
+  getPublicGameState, getValidMoves, timeoutMove 
 } = require('../game/ludoEngine');
 const { 
   getGameState, 
@@ -9,7 +9,7 @@ const {
   saveMove, 
   completeMatch,
   leaveMatch,
-  getMatchById, onLobbyChanged
+  getMatchById, onLobbyChanged, activeGameStates
 } = require('../services/matchService');
 const { 
   findUserByTelegramId,
@@ -30,9 +30,38 @@ const matchConnections = new Map(); // matchId -> Set of socket IDs
 const socketToUser = new Map(); // socketId -> { userId, matchId, role }
 
 function initializeSocketHandlers(io) {
-  onLobbyChanged(match => {
-    io.to(`match:${match.id}`).emit('player_status_changed', {matchId: match.id});
-  });
+  onLobbyChanged(match=>io.to(`match:${match.id}`).emit('player_status_changed',{matchId:match.id}));
+  const locks = new Set();
+  const locked = async (id,fn)=>{if(locks.has(id))return false;locks.add(id);try{await fn();return true;}finally{locks.delete(id);}};
+  const broadcast = (id,event,data)=>io.to(`match:${id}`).emit(event,data);
+  async function roll(id,state,userId,username,automatic=false){
+    const result=processDiceRoll(state,userId); if(!result.success)return result;
+    result.gameState.deadline=Date.now()+21000;
+    await saveGameState(id,result.gameState);
+    broadcast(id,'dice_rolled',{userId,username,diceValue:result.diceValue,validMoves:result.validMoves,autoAdvanced:result.autoAdvanced,automatic,gameState:getPublicGameState(result.gameState)});
+    await saveMove(id,userId,{turnNumber:state.turnNumber,type:'dice_roll',diceValue:result.diceValue}).catch(console.error);
+    return result;
+  }
+  async function applyMove(id,state,result,userId,username,tokenId,targetPosition){
+    if(!result?.success)return result;
+    result.gameState.deadline=result.gameOver?null:Date.now()+20000+Math.min(1800, (state.diceValue||1)*160+(result.captured?400:0));
+    await saveGameState(id,result.gameState);
+    broadcast(id,result.eliminated?'player_eliminated':'token_moved',{userId,username,tokenId,targetPosition,captured:result.captured,automatic:!!result.automatic,gameState:getPublicGameState(result.gameState)});
+    if(result.gameOver){await completeMatch(id,result.winners);broadcast(id,'game_over',{winners:result.winners,gameState:getPublicGameState(result.gameState)});}
+    await saveMove(id,userId,{turnNumber:state.turnNumber,type:result.eliminated?'timeout_eliminated':'move',diceValue:state.diceValue,tokenId,from:result.gameState.lastAction?.from,to:targetPosition,captured:result.captured}).catch(console.error);
+    return result;
+  }
+  const clock=setInterval(()=>{
+    for(const [id,state] of activeGameStates){
+      if(state.phase!=='playing'||!state.deadline||state.deadline>Date.now())continue;
+      locked(id,async()=>{
+        const current=await getGameState(id);if(!current||current.phase!=='playing'||current.deadline>Date.now())return;
+        const player=current.players[current.currentPlayerIndex];if(!player)return;
+        if(!current.diceRolled) await roll(id,current,player.userId,player.username,true);
+        else { const result=timeoutMove(current); if(result)await applyMove(id,current,result,player.userId,player.username,result.tokenId,result.targetPosition); }
+      }).catch(e=>console.error('Turn clock:',e.message));
+    }
+  },250);clock.unref?.();
   io.use(async (socket, next) => {
     try {
       const initData = socket.handshake.auth?.initData;
@@ -118,7 +147,7 @@ function initializeSocketHandlers(io) {
 
         // Send current match state
         const gameState = await getGameState(matchId);
-        
+        if(gameState?.phase==='playing'&&!gameState.deadline){gameState.deadline=Date.now()+20000;await saveGameState(matchId,gameState);}
         socket.emit('match_joined', {
           match,
           gameState: gameState ? getPublicGameState(gameState) : null,
@@ -169,110 +198,15 @@ function initializeSocketHandlers(io) {
 
     // ===== GAME EVENTS =====
 
-    socket.on('roll_dice', async ({ matchId }) => {
-      try {
-        const gameState = await getGameState(matchId);
-        if (!gameState) {
-          return socket.emit('error', { message: 'Game state not found' });
-        }
-
-        const result = processDiceRoll(gameState, socket.userId);
-        
-        if (!result.success) {
-          return socket.emit('error', { message: result.error });
-        }
-
-        await saveGameState(matchId, result.gameState);
-
-        // Broadcast dice roll to all in room
-        io.to(`match:${matchId}`).emit('dice_rolled', {
-          userId: socket.userId,
-          username: socket.username,
-          diceValue: result.diceValue,
-          validMoves: result.validMoves,
-          autoAdvanced: result.autoAdvanced,
-          gameState: getPublicGameState(result.gameState)
-        });
-
-        // Save move to DB
-        await saveMove(matchId, socket.userId, {
-          turnNumber: gameState.turnNumber,
-          type: 'dice_roll',
-          diceValue: result.diceValue
-        }).catch(console.error);
-
-      } catch (error) {
-        console.error('roll_dice error:', error);
-        socket.emit('error', { message: 'Failed to roll dice' });
-      }
+    socket.on('roll_dice', async ({matchId}={})=>{
+      try{if(!socket.rooms.has(`match:${matchId}`))return;
+        if(!await locked(matchId,async()=>{const state=await getGameState(matchId);if(!state)return socket.emit('error',{message:'Game state not found'});const r=await roll(matchId,state,socket.userId,socket.username);if(!r.success)socket.emit('error',{message:r.error});}))socket.emit('error',{message:'Please retry'});
+      }catch(e){socket.emit('error',{message:'Failed to roll dice'});console.error(e);}
     });
-
-    socket.on('move_token', async ({ matchId, tokenId, targetPosition }) => {
-      try {
-        const gameState = await getGameState(matchId);
-        if (!gameState) {
-          return socket.emit('error', { message: 'Game state not found' });
-        }
-
-        const result = processMove(gameState, socket.userId, tokenId, targetPosition);
-        
-        if (!result.success) {
-          return socket.emit('error', { message: result.error });
-        }
-
-        await saveGameState(matchId, result.gameState);
-
-        // Save move to DB
-        const lastAction = result.gameState.lastAction;
-        await saveMove(matchId, socket.userId, {
-          turnNumber: gameState.turnNumber,
-          type: lastAction?.moveType || 'move',
-          diceValue: gameState.diceValue,
-          tokenId,
-          from: lastAction?.from,
-          to: targetPosition,
-          captured: result.captured
-        }).catch(console.error);
-
-        // Broadcast move to all in room
-        io.to(`match:${matchId}`).emit('token_moved', {
-          userId: socket.userId,
-          username: socket.username,
-          tokenId,
-          targetPosition,
-          captured: result.captured,
-          gameState: getPublicGameState(result.gameState)
-        });
-
-        // Handle capture notification
-        if (result.captured) {
-          io.to(`match:${matchId}`).emit('token_captured', {
-            capturedBy: socket.userId,
-            capturedColor: result.captured.color,
-            capturedTokenId: result.captured.tokenId
-          });
-        }
-
-        // Handle game over
-        if (result.gameOver) {
-          await completeMatch(matchId, result.winners);
-          
-          io.to(`match:${matchId}`).emit('game_over', {
-            winners: result.winners,
-            gameState: getPublicGameState(result.gameState)
-          });
-
-          // Add system message
-          await addSystemMessage(matchId, 
-            `🏆 Game Over! Winner: ${result.winners[0]?.color}`,
-            io
-          );
-        }
-
-      } catch (error) {
-        console.error('move_token error:', error);
-        socket.emit('error', { message: 'Failed to process move' });
-      }
+    socket.on('move_token',async ({matchId,tokenId,targetPosition}={})=>{
+      try{if(!socket.rooms.has(`match:${matchId}`))return;
+        if(!await locked(matchId,async()=>{const state=await getGameState(matchId);if(!state)return socket.emit('error',{message:'Game state not found'});const r=processMove(state,socket.userId,tokenId,targetPosition);if(!r.success)return socket.emit('error',{message:r.error});await applyMove(matchId,state,r,socket.userId,socket.username,tokenId,targetPosition);}))socket.emit('error',{message:'Please retry'});
+      }catch(e){socket.emit('error',{message:'Failed to process move'});console.error(e);}
     });
 
     // ===== CHAT EVENTS =====

@@ -1,15 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import api from '../services/api';
+import {league} from '../game/league';
 import { MATCH_STATUS } from '../constants/game';
 
 function HomePage() {
   const { user, navigate, t } = useApp();
+  const [statsUser,setStatsUser]=useState(user);
   const [publicMatches, setPublicMatches] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetchMatches();
+    api.getMe().then(d=>setStatsUser(d.user)).catch(()=>{});
   }, []);
 
   const fetchMatches = async () => {
@@ -25,10 +28,11 @@ function HomePage() {
 
   const displayName = user?.username ? `@${user.username}` : user?.first_name || t('player');
 
+  const rank=league(statsUser?.total_xp||0);
   const stats = [
-    { label: t('matches'), value: user?.total_matches ?? '—', icon: '🎮' },
-    { label: t('wins'), value: user?.wins ?? '—', icon: '🏆' },
-    { label: t('level'), value: user?.level ?? 1, icon: '⭐' },
+    { label: t('matches'), value: statsUser?.total_matches ?? '—', icon: '🎮' },
+    { label: t('wins'), value: statsUser?.wins ?? '—', icon: '🏆' },
+    { label: t('level'), value: statsUser?.level ?? 1, icon: '⭐' },
   ];
 
   return (
@@ -38,6 +42,7 @@ function HomePage() {
         <h1 style={{ fontSize: '1.9rem', fontWeight: '800', color: '#fff', marginBottom: '0.25rem' }}>Ludo Arena</h1>
         <p style={{ color: 'rgba(255,255,255,0.88)', fontSize: '0.9rem' }}>{t('welcomeBack', { name: displayName })}</p>
 
+        <div className="league-chip">{rank.icon} {t(rank.key)}</div>
         <div style={{ display: 'flex', justifyContent: 'center', gap: '1rem', marginTop: '1.1rem', flexWrap: 'wrap' }}>
           {stats.map(s => (
             <div key={s.label} style={{ textAlign: 'center', minWidth: '72px' }}>
@@ -49,6 +54,7 @@ function HomePage() {
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.5rem' }}>
+        <button className="btn btn-gold" onClick={()=>navigate('tournaments')}>🏆 {t('tournaments')}</button>
         <button className="btn btn-primary" onClick={() => navigate('create-match')} style={{ width: '100%', padding: '1rem', fontSize: '1rem' }}>
           🎮 {t('createNewMatch')}
         </button>

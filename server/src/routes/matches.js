@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { requireAuth, optionalAuth } = require('../middleware/auth');
 const matchService = require('../services/matchService');
+const {getPublicGameState}=require('../game/ludoEngine');
 const { findGameMoves } = require('../database/db');
 
 /**
@@ -57,7 +58,7 @@ router.get('/:matchId', optionalAuth, async (req, res) => {
     if (!match) {
       return res.status(404).json({ error: 'Match not found' });
     }
-    const gameState = match.status === 'playing' ? await matchService.getGameState(match.id) : null;
+    const gameState = ['playing','completed'].includes(match.status) ? await matchService.getGameState(match.id) : null;
     res.json({ match, gameState });
   } catch (error) {
     console.error('Get match error:', error);
@@ -75,7 +76,7 @@ const handleFindByCode = async (req, res) => {
     if (!match) {
       return res.status(404).json({ error: 'Match not found' });
     }
-    const gameState = match.status === 'playing' ? await matchService.getGameState(match.id) : null;
+    const gameState = ['playing','completed'].includes(match.status) ? await matchService.getGameState(match.id) : null;
     res.json({ match, gameState });
   } catch (error) {
     console.error('Get match by room code error:', error);
@@ -107,6 +108,8 @@ router.post('/:matchId/join', requireAuth, async (req, res) => {
  */
 router.post('/:matchId/start', requireAuth, async (req, res) => {
   try {
+    const match=await matchService.getMatchById(req.params.matchId);
+    if(match?.settings?.tournamentId)return res.status(400).json({error:'Use tournament readiness'});
     const result = await matchService.startMatch(req.params.matchId, req.user.id);
     res.json(result);
   } catch (error) {

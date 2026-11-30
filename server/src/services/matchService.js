@@ -21,11 +21,7 @@ const matchCompletedHooks = [];
 const matchStartedHooks = [];
 const lobbyHooks = [];
 function onLobbyChanged(fn) { lobbyHooks.push(fn); }
-function notifyLobby(match) {
-  if (match) for (const fn of lobbyHooks) {
-    try { fn(match); } catch (err) { console.warn(err.message); }
-  }
-}
+function notifyLobby(match) { if(match) for(const fn of lobbyHooks) { try {fn(match);}catch(e){console.warn(e.message);} } }
 
 function onMatchCompleted(callback) {
   if (typeof callback === 'function') {
@@ -127,7 +123,7 @@ async function joinMatch(matchId, userId) {
 
   const takenColors = new Set(activePlayers.map(r => r.color));
   const takenPositions = new Set(activePlayers.map(r => r.position));
-  const colors = ['red', 'blue', 'green', 'yellow'];
+  const colors = Number(match.max_players) === 2 ? ['red','green'] : ['red', 'blue', 'green', 'yellow'];
   
   const availableColor = colors.find(c => !takenColors.has(c));
   const availablePosition = [0, 1, 2, 3].find(p => !takenPositions.has(p));
@@ -189,7 +185,8 @@ async function startMatch(matchId, userId) {
 
   const updatedMatch = await updateMatchDoc(matchId, {
     status: 'playing',
-    started_at: new Date()
+    started_at: new Date(),
+    players: (match.players || []).map(p=>({...p,color:gameState.players.find(x=>x.userId===p.userId)?.color||p.color}))
   });
 
   // Store in memory
@@ -225,8 +222,8 @@ async function getGameState(matchId) {
 async function saveGameState(matchId, gameState) {
   activeGameStates.set(matchId, gameState);
   
-  // Persist to MongoDB asynchronously
-  saveGameStateDoc(matchId, gameState).catch(err => {
+  // Persist in action order.
+  await saveGameStateDoc(matchId, gameState).catch(err => {
     console.error('Failed to save game state to MongoDB:', err.message);
   });
 }
@@ -285,7 +282,7 @@ async function completeMatch(matchId, winners) {
     await updateUserStats(winner.userId, {
       winsDelta: isWin ? 1 : 0,
       lossesDelta: isWin ? 0 : 1,
-      xpDelta: isWin ? 100 : 25
+      xpDelta: winner.disqualified ? 0 : isWin ? 100 : 25
     });
   }
 

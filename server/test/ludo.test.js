@@ -36,7 +36,7 @@ test('1. Two users join and initialize match', () => {
   assert.strictEqual(state.players.length, 2);
   assert.strictEqual(state.currentPlayerIndex, 0);
   assert.strictEqual(state.boardState.red.tokens.length, 4);
-  assert.strictEqual(state.boardState.blue.tokens.length, 4);
+  assert.strictEqual(state.boardState.green.tokens.length, 4);
   assert.strictEqual(state.boardState.red.tokens[0].status, TOKEN_STATUS.HOME);
 });
 
@@ -123,9 +123,9 @@ test('7. Authoritative capture of opponent token on non-safe tile', () => {
   state.boardState.red.tokens[0].position = 4;
 
   // Place blue token at cell 7 (non-safe cell)
-  state.boardState.blue.tokens[0].status = TOKEN_STATUS.ACTIVE;
-  state.boardState.blue.tokens[0].boardPosition = 7;
-  state.boardState.blue.tokens[0].position = 7;
+  state.boardState.green.tokens[0].status = TOKEN_STATUS.ACTIVE;
+  state.boardState.green.tokens[0].boardPosition = 7;
+  state.boardState.green.tokens[0].position = 7;
 
   // Red rolls 3: 4 + 3 = 7 -> lands on blue
   state.diceRolled = true;
@@ -134,12 +134,12 @@ test('7. Authoritative capture of opponent token on non-safe tile', () => {
   const result = processMove(state, 'u1', 0, 7);
   assert.strictEqual(result.success, true);
   assert.ok(result.captured, 'Capture should be recorded');
-  assert.strictEqual(result.captured.color, 'blue');
+  assert.strictEqual(result.captured.color, 'green');
   assert.strictEqual(result.captured.tokenId, 0);
 
   // Blue token should now be back in home
-  assert.strictEqual(result.gameState.boardState.blue.tokens[0].status, TOKEN_STATUS.HOME);
-  assert.strictEqual(result.gameState.boardState.blue.tokens[0].boardPosition, null);
+  assert.strictEqual(result.gameState.boardState.green.tokens[0].status, TOKEN_STATUS.HOME);
+  assert.strictEqual(result.gameState.boardState.green.tokens[0].boardPosition, null);
 });
 
 // 8. Safe cells prevent capture
@@ -155,8 +155,8 @@ test('8. Safe star cells protect tokens from capture', () => {
   state.boardState.red.tokens[0].status = TOKEN_STATUS.ACTIVE;
   state.boardState.red.tokens[0].boardPosition = 5;
 
-  state.boardState.blue.tokens[0].status = TOKEN_STATUS.ACTIVE;
-  state.boardState.blue.tokens[0].boardPosition = 8;
+  state.boardState.green.tokens[0].status = TOKEN_STATUS.ACTIVE;
+  state.boardState.green.tokens[0].boardPosition = 8;
 
   state.diceRolled = true;
   state.diceValue = 3; // 5 + 3 = 8
@@ -164,7 +164,7 @@ test('8. Safe star cells protect tokens from capture', () => {
   const result = processMove(state, 'u1', 0, 8);
   assert.strictEqual(result.success, true);
   assert.strictEqual(result.captured, null, 'Safe cells must not allow capture');
-  assert.strictEqual(result.gameState.boardState.blue.tokens[0].status, TOKEN_STATUS.ACTIVE);
+  assert.strictEqual(result.gameState.boardState.green.tokens[0].status, TOKEN_STATUS.ACTIVE);
 });
 
 // 9. Turn advancement when no 6 and no capture

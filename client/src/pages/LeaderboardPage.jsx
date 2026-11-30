@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import api from '../services/api';
+import {league} from '../game/league';
 
 function LeaderboardPage() {
   const { user, navigate, t } = useApp();
@@ -61,7 +62,7 @@ function LeaderboardPage() {
                 <div style={{ fontSize: '1.2rem', width: '32px', textAlign: 'center', fontWeight: '800' }}>{getRankBadge(rank)}</div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: '600', fontSize: '0.9rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.first_name || item.username || t('player')}
+                    {league(item.total_xp).icon} {item.first_name || item.username || t('player')}
                     {item.username && <span style={{ color: 'var(--color-muted)', fontSize: '0.75rem', marginLeft: '4px' }}>@{item.username}</span>}
                     {isMe && <span style={{ color: 'var(--color-gold)', fontSize: '0.7rem', marginLeft: '4px' }}>({t('you')})</span>}
                   </div>

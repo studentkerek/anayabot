@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import api from '../services/api';
+import {league} from '../game/league';
 import { getXPProgressToNextLevel } from '../constants/game';
 
 function ProfilePage() {
@@ -21,6 +22,7 @@ function ProfilePage() {
   }, [user?.id]);
 
   const p = profile || user || {};
+  const rank=league(p.total_xp||0);
   const winRate = p.total_matches > 0 ? ((p.wins / p.total_matches) * 100).toFixed(1) : '0.0';
   const xpProgress = getXPProgressToNextLevel(p.total_xp || 0, p.level || 1);
 
@@ -39,6 +41,7 @@ function ProfilePage() {
         <h2 style={{ fontSize: '1.2rem', fontWeight: '700', marginBottom: '0.2rem' }}>{p.first_name || t('player')}</h2>
         {p.username && <p style={{ color: 'var(--color-muted)', fontSize: '0.85rem', marginBottom: '0.75rem' }}>@{p.username}</p>}
 
+        <div className="league-chip profile-league">{rank.icon} {t(rank.key)} {rank.next&&`· ${p.total_xp||0}/${rank.next} XP`}</div>
         <div style={{ maxWidth: '280px', margin: '0 auto' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', marginBottom: '0.3rem' }}>
             <span style={{ color: 'var(--color-gold)', fontWeight: '700' }}>{t('level')} {p.level || 1}</span>

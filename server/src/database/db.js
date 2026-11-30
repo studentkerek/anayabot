@@ -413,7 +413,9 @@ async function findGameState(matchId) {
       diceRolled: gs.dice_rolled,
       consecutiveSixes: gs.consecutive_sixes,
       lastAction: gs.last_action,
-      winners: gs.winners || []
+      winners: gs.winners || [],
+      players: gs.players?.length ? gs.players : (await findMatchById(matchId))?.players?.filter(p=>p.status!=='left') || [],
+      deadline: gs.deadline, timeouts: gs.timeouts || {}, eliminated: gs.eliminated || []
     };
   }
 
@@ -436,25 +438,15 @@ async function saveGameStateDoc(matchId, gameState) {
         dice_rolled: gameState.diceRolled,
         consecutive_sixes: gameState.consecutiveSixes || 0,
         last_action: gameState.lastAction,
-        winners: gameState.winners || []
+        winners: gameState.winners || [],
+        players: gameState.players, deadline: gameState.deadline, timeouts: gameState.timeouts || {}, eliminated: gameState.eliminated || []
       },
       { upsert: true, new: true }
     );
     return;
   }
 
-  memoryStore.game_states.set(matchId, {
-    match_id: matchId,
-    current_player_index: gameState.currentPlayerIndex,
-    turn_number: gameState.turnNumber,
-    phase: gameState.phase,
-    board_state: gameState.boardState,
-    dice_value: gameState.diceValue,
-    dice_rolled: gameState.diceRolled,
-    consecutive_sixes: gameState.consecutiveSixes || 0,
-    last_action: gameState.lastAction,
-    winners: gameState.winners || []
-  });
+  memoryStore.game_states.set(matchId, JSON.parse(JSON.stringify(gameState)));
 }
 
 // --- GAME MOVES ---

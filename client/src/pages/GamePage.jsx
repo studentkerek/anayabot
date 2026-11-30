@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import LudoBoard from '../game/LudoBoard';
 import ChatPanel from '../components/ChatPanel';
 import api from '../services/api';
 import {preference,unlockAudio,feedback} from '../game/preferences';
+import {stepsFor,visualToken,captureSteps,sleep} from '../game/animation';
 import { SOCKET_EVENTS, PLAYER_COLOR_STYLES, COLOR_EMOJI } from '../constants/game';
 
 function GamePage() {
@@ -13,6 +14,16 @@ function GamePage() {
   const [match, setMatch] = useState(null);
   const [gameState, setGameState] = useState(null);
   const [validMoves, setValidMoves] = useState([]);
+  const [animating,setAnimating]=useState(false);
+  const [rollingColor,setRollingColor]=useState(null);
+  const [reactions,setReactions]=useState({});
+  const [diceFaces,setDiceFaces]=useState({});
+  const [now,setNow]=useState(Date.now());
+  const stateRef=useRef(null), queue=useRef(Promise.resolve()), alive=useRef(true), reactionTimer=useRef(null), pending=useRef(false);
+  const updateState=state=>{stateRef.current=state;setGameState(state);};
+  useEffect(()=>{alive.current=true;const tick=setInterval(()=>setNow(Date.now()),200);const unlock=()=>unlockAudio();window.addEventListener('pointerdown',unlock,{once:true});return()=>{alive.current=false;clearInterval(tick);clearTimeout(reactionTimer.current);window.removeEventListener('pointerdown',unlock);};},[]);
+  const showReactions=items=>{clearTimeout(reactionTimer.current);setReactions(items);reactionTimer.current=setTimeout(()=>setReactions({}),2400);};
+  const enqueue=fn=>{queue.current=queue.current.catch(()=>{}).then(async()=>{if(alive.current)await fn();}).catch(e=>{console.warn(e);if(alive.current){setAnimating(false);setRollingColor(null);setIsRolling(false);pending.current=false;}});};
   const [isRolling, setIsRolling] = useState(false);
   const [spectatorCount, setSpectatorCount] = useState(0);
   const [showChat, setShowChat] = useState(()=>preference('chatPreview',false));
@@ -27,14 +38,14 @@ function GamePage() {
   }, [match, user]);
 
   const isMyTurn = useMemo(() => {
-    if (!gameState || !myPlayer || gameState.phase !== 'playing') return false;
+    if (!gameState || !myPlayer || spectating || gameState.phase !== 'playing') return false;
     const currentP = gameState.players?.[gameState.currentPlayerIndex];
     return currentP?.userId === user?.id;
-  }, [gameState, myPlayer, user]);
+  }, [gameState, myPlayer, user, spectating]);
 
   const canRoll = useMemo(() => {
-    return isMyTurn && !gameState?.diceRolled && !isRolling;
-  }, [isMyTurn, gameState, isRolling]);
+    return isMyTurn && !gameState?.diceRolled && !isRolling && !animating && !gameState?.boardState?.[myPlayer?.color]?.eliminated;
+  }, [isMyTurn, gameState, isRolling, animating, myPlayer]);
 
   // Load initial match details
   useEffect(() => {
@@ -48,8 +59,8 @@ function GamePage() {
       .then(data => {
         if (!isMounted) return;
         setMatch(data.match);
-        if (data.gameState) {
-          setGameState(data.gameState);
+        if (data.gameState && !stateRef.current) {
+          updateState(data.gameState);
         }
       })
       .catch(err => {
@@ -67,58 +78,58 @@ function GamePage() {
   useEffect(() => {
     if (!socket || !matchId) return;
 
-    socket.emit(SOCKET_EVENTS.JOIN_MATCH_ROOM, {
-      matchId,
-      role: spectating ? 'spectator' : 'player'
-    });
 
     const handleMatchJoined = (payload) => {
       if (payload.match) setMatch(payload.match);
-      if (payload.gameState) setGameState(payload.gameState);
+      if (payload.gameState) updateState(payload.gameState);
+      pending.current=false;setAnimating(false);setIsRolling(false);setRollingColor(null);
       setValidMoves(payload.validMoves || []);
       if (typeof payload.spectatorCount === 'number') {
         setSpectatorCount(payload.spectatorCount);
       }
     };
 
-    const handleDiceRolled = (data) => {
-      setIsRolling(false);
-      feedback('dice');
-      if (data.gameState) setGameState(data.gameState);
-      if (data.userId === user?.id && data.validMoves) {
-        setValidMoves(data.validMoves);
+    const handleDiceRolled = data => enqueue(async()=>{
+      const color=data.gameState?.players?.find(p=>p.userId===data.userId)?.color;
+      setAnimating(true);setValidMoves([]);setRollingColor(color);feedback('dice');
+      await sleep(950);if(!alive.current)return;
+      setRollingColor(null);setIsRolling(false);pending.current=false;
+      setDiceFaces(old=>({...old,[color]:data.diceValue}));
+      if(data.diceValue===6)showReactions({[color]:'😎'});
+      if(data.gameState)updateState(data.gameState);
+      setValidMoves(data.userId===user?.id?data.validMoves||[]:[]);
+      setAnnouncement(`🎲 ${t('diceRolled',{name:data.username||t('player'),value:data.diceValue})}`);
+      setAnimating(false);
+    });
+    const handleTokenMoved = data => enqueue(async()=>{
+      const next=data.gameState, action=next?.lastAction;setAnimating(true);setValidMoves([]);pending.current=false;
+      let visual=stateRef.current;
+      if(visual&&action?.type==='token_moved'){
+        for(const pos of stepsFor(action)){
+          if(!alive.current)return;visual=visualToken(visual,action.color,action.tokenId,pos);setGameState(visual);feedback('move');await sleep(145);
+        }
+        const captures=[];
+        for(const [color,board] of Object.entries(visual.boardState||{})){
+          if(color===action.color)continue;
+          for(const token of board.tokens||[]){const after=next.boardState?.[color]?.tokens?.find(x=>x.id===token.id);if(token.status==='active'&&after?.status==='home')captures.push({color,id:token.id,from:token.boardPosition});}
+        }
+        if(captures.length){feedback('capture');showReactions(Object.fromEntries([[action.color,'😄'],...captures.map(c=>[c.color,'😤'])]));setAnnouncement(`💥 ${t('captured')}`);
+          for(const c of captures){for(const pos of captureSteps(c.color,c.from)){if(!alive.current)return;visual=visualToken(visual,c.color,c.id,pos);setGameState(visual);await sleep(25);}}
+        }
       }
-      setAnnouncement(`🎲 ${t('diceRolled',{name:data.username || t('player'),value:data.diceValue})}`);
-    };
-
-    const handleTokenMoved = (data) => {
-      feedback('move');
-      setValidMoves([]);
-      if (data.gameState) setGameState(data.gameState);
-    };
-
-    const handleTokenCaptured = (data) => {
-      feedback('capture');
-      setAnnouncement(`💥 ${t('captured')}`);
-    };
-
-    const handleTurnChanged = (data) => {
-      if (data.gameState) setGameState(data.gameState);
-      setValidMoves([]);
-    };
-
-    const handleMatchCompleted = (data) => {
-      feedback('victory');
-      if (data.gameState) setGameState(data.gameState);
-      setAnnouncement(`🏆 ${t('matchCompleted')}`);
-    };
+      if(!alive.current)return;if(next)updateState(next);setAnimating(false);if(data.automatic)setAnnouncement(t('autoMove'));
+    });
+    const handleTokenCaptured = ()=>{};
+    const handleTurnChanged = data=>enqueue(async()=>{if(data.gameState)updateState(data.gameState);setValidMoves([]);});
+    const handleMatchCompleted = data=>enqueue(async()=>{if(data.gameState)updateState(data.gameState);feedback('victory');setAnnouncement(`🏆 ${t('matchCompleted')}`);});
+    const handleEliminated=data=>enqueue(async()=>{setValidMoves([]);pending.current=false;if(data.gameState)updateState(data.gameState);setAnnouncement(t('eliminatedPlayer',{name:data.username||t('player')}));setAnimating(false);});
 
     const handleSpectatorCount = (data) => {
       if (typeof data.count === 'number') setSpectatorCount(data.count);
     };
 
     const handleMoveError = (data) => {
-      setIsRolling(false);
+      setIsRolling(false);pending.current=false;
       setAnnouncement(`⚠️ ${t('invalidMove')}`);
     };
 
@@ -128,11 +139,14 @@ function GamePage() {
     socket.on(SOCKET_EVENTS.TOKEN_CAPTURED, handleTokenCaptured);
     socket.on(SOCKET_EVENTS.TURN_CHANGED, handleTurnChanged);
     socket.on(SOCKET_EVENTS.MATCH_COMPLETED, handleMatchCompleted);
+    socket.on('game_over', handleMatchCompleted);
+    socket.on('player_eliminated',handleEliminated);
     socket.on(SOCKET_EVENTS.SPECTATOR_COUNT_UPDATED, handleSpectatorCount);
     socket.on(SOCKET_EVENTS.MOVE_ERROR, handleMoveError);
     socket.on(SOCKET_EVENTS.ERROR, handleMoveError);
     const rejoin=()=>socket.emit(SOCKET_EVENTS.JOIN_MATCH_ROOM,{matchId,role:spectating?'spectator':'player'});
     socket.on('connect',rejoin);
+    if(socket.connected)rejoin();
 
     return () => {
       socket.off(SOCKET_EVENTS.MATCH_JOINED, handleMatchJoined);
@@ -141,6 +155,8 @@ function GamePage() {
       socket.off(SOCKET_EVENTS.TOKEN_CAPTURED, handleTokenCaptured);
       socket.off(SOCKET_EVENTS.TURN_CHANGED, handleTurnChanged);
       socket.off(SOCKET_EVENTS.MATCH_COMPLETED, handleMatchCompleted);
+      socket.off('game_over',handleMatchCompleted);
+      socket.off('player_eliminated',handleEliminated);
       socket.off(SOCKET_EVENTS.SPECTATOR_COUNT_UPDATED, handleSpectatorCount);
       socket.off(SOCKET_EVENTS.MOVE_ERROR, handleMoveError);
       socket.off(SOCKET_EVENTS.ERROR,handleMoveError);
@@ -150,24 +166,26 @@ function GamePage() {
   }, [socket, matchId, spectating, user?.id, t]);
 
   const handleRollDice = useCallback(() => {
-    if (!canRoll || !socket) return;
+    if (!canRoll || !socket?.connected || pending.current) return;
+    pending.current=true;
     unlockAudio();
     setIsRolling(true);
     socket.emit(SOCKET_EVENTS.ROLL_DICE, { matchId });
   }, [canRoll, socket, matchId]);
 
   const handleTokenClick = useCallback((token) => {
-    if (!isMyTurn || !socket) return;
+    if (!isMyTurn || !socket?.connected || animating || pending.current) return;
     unlockAudio();
     const move = validMoves.find(m => m.tokenId === token.id);
     if (!move) return;
 
+    pending.current=true;
     socket.emit(SOCKET_EVENTS.MOVE_TOKEN, {
       matchId,
       tokenId: token.id,
       targetPosition: move.to
     });
-  }, [isMyTurn, socket, validMoves, matchId]);
+  }, [isMyTurn, socket, validMoves, matchId, animating]);
 
   if (loading) {
     return (
@@ -189,6 +207,9 @@ function GamePage() {
 
   const currentPlayer = gameState?.players?.[gameState?.currentPlayerIndex];
   const isSpectatorMode = spectating || !myPlayer;
+  const eliminated=gameState?.boardState?.[myPlayer?.color]?.eliminated;
+  const seconds=Math.max(0,Math.min(20,Math.ceil(((gameState?.deadline||now)-now)/1000)));
+  const missed=gameState?.timeouts?.[user?.id]||0;
   const isGameOver = gameState?.phase === 'completed' || match?.status === 'completed';
   const displayWinners = (gameState?.winners && gameState.winners.length > 0)
     ? gameState.winners
@@ -260,7 +281,7 @@ function GamePage() {
         </div>
       )}
 
-      <PlayerRow colors={['red','blue']} gameState={gameState} user={user} t={t} isGameOver={isGameOver} canRoll={canRoll} onRoll={handleRollDice} isRolling={isRolling}/>
+      <PlayerRow colors={['red','blue']} gameState={gameState} user={user} t={t} isGameOver={isGameOver} canRoll={canRoll} onRoll={handleRollDice} isRolling={isRolling} rollingColor={rollingColor} reactions={reactions} diceFaces={diceFaces}/>
       {/* Announcement Message */}
       {announcement && (
         <div className="game-announcement" style={{
@@ -281,12 +302,12 @@ function GamePage() {
           gameState={gameState}
           currentUserId={user?.id}
           onTokenClick={handleTokenClick}
-          validMoves={validMoves}
-          myColor={myPlayer?.color}
+          validMoves={animating?[]:validMoves}
+          myColor={gameState?.players?.find(p=>p.userId===user?.id)?.color||myPlayer?.color}
         />
       </div>
 
-      <PlayerRow colors={['yellow','green']} gameState={gameState} user={user} t={t} isGameOver={isGameOver} canRoll={canRoll} onRoll={handleRollDice} isRolling={isRolling}/>
+      <PlayerRow colors={['yellow','green']} gameState={gameState} user={user} t={t} isGameOver={isGameOver} canRoll={canRoll} onRoll={handleRollDice} isRolling={isRolling} rollingColor={rollingColor} reactions={reactions} diceFaces={diceFaces}/>
       {/* Bottom Controls: Dice & Turn Info */}
       <div className="card game-controls" style={{
         display: 'flex',
@@ -299,7 +320,9 @@ function GamePage() {
           <div style={{ fontWeight: '700', fontSize: '0.95rem', color: currentPlayer ? PLAYER_COLOR_STYLES[currentPlayer.color]?.bg : 'inherit' }}>
             {isGameOver ? t('matchOver') : isMyTurn ? `🌟 ${t('yourTurn')}` : t('playerTurn',{name:currentPlayer?.username || t('player')})}
           </div>
-          {validMoves.length > 0 && isMyTurn && (
+          {!isGameOver && <div className="turn-clock"><strong>⏱ {seconds}s</strong><span>{t('chances')}: {Math.max(0,5-missed)}/5</span></div>}
+          {eliminated&&<div className="eliminated-text">{t('eliminatedSelf')}</div>}
+          {validMoves.length > 0 && isMyTurn && !animating && (
             <div style={{ fontSize: '0.75rem', color: '#48c78e', marginTop: '0.2rem' }}>
               {t('tapHighlighted')}
             </div>
@@ -311,7 +334,7 @@ function GamePage() {
       </div>
 
       {/* Winner / Game Over Modal */}
-      {isGameOver && (
+      {isGameOver && !animating && (
         <div style={{
           position: 'fixed',
           inset: 0,
@@ -331,7 +354,7 @@ function GamePage() {
           }}>
             <div style={{ fontSize: '3rem', marginBottom: '0.5rem' }}>🏆</div>
             <h2 style={{ fontSize: '1.5rem', fontWeight: '800', color: 'var(--color-gold)', marginBottom: '0.5rem' }}>
-              {t('victory')}!
+              {displayWinners[0]?.userId===user?.id?t('victory'):t('matchCompleted')}!
             </h2>
             <p style={{ color: 'var(--color-muted)', fontSize: '0.85rem', marginBottom: '1rem' }}>
               {t('matchCompleted')}
@@ -355,7 +378,7 @@ function GamePage() {
                     </span>
                   </div>
                   <span style={{ fontSize: '0.75rem', color: 'var(--color-gold)' }}>
-                    {index === 0 ? '+100 XP' : '+25 XP'}
+                    {w.disqualified?'0 XP':index===0?'+100 XP':'+25 XP'}
                   </span>
                 </div>
               ))}
@@ -363,7 +386,7 @@ function GamePage() {
 
             <button
               className="btn btn-primary"
-              onClick={() => navigate('home')}
+              onClick={() => navigate(match.settings?.tournamentId?'tournaments':'home')}
               style={{ width: '100%', padding: '0.75rem' }}
             >
               {t('backToArena')}
@@ -413,8 +436,8 @@ function GamePage() {
   );
 }
 
-function PlayerRow({colors,gameState,user,t,isGameOver,canRoll,onRoll,isRolling}) {
+function PlayerRow({colors,gameState,user,t,isGameOver,canRoll,onRoll,isRolling,rollingColor,reactions,diceFaces}) {
  const faces=['','⚀','⚁','⚂','⚃','⚄','⚅'];
- return <div className="game-player-row">{colors.map(color=>{const p=gameState?.players?.find(x=>x.color===color);const isTurn=!!p&&!isGameOver&&gameState?.players?.[gameState.currentPlayerIndex]?.color===color;return <div key={color} className={`game-player-card ${isTurn?'current':''}`}><span className="player-dot" style={{background:PLAYER_COLOR_STYLES[color].bg}}/><span className="player-label">{p&&p.userId===user?.id?t('you'):p?.username||p?.first_name||(p?t('player'):t('noPlayer'))}</span><button type="button" className={`player-die ${isTurn&&isRolling?'dice-rolling':''}`} disabled={!(isTurn&&canRoll)} onClick={onRoll} aria-label={t('rollDice')}>{isTurn?(faces[gameState?.diceValue]||'🎲'):''}</button></div>})}</div>;
+ return <div className="game-player-row">{colors.map(color=>{const p=gameState?.players?.find(x=>x.color===color);const isTurn=!!p&&!isGameOver&&gameState?.players?.[gameState.currentPlayerIndex]?.color===color;return <div key={color} className={`game-player-card ${isTurn?'current':''} ${gameState?.boardState?.[color]?.eliminated?'eliminated-card':''}`}><span className="player-dot" style={{background:PLAYER_COLOR_STYLES[color].bg}}/><span className="player-label">{p&&p.userId===user?.id?t('you'):p?.username||p?.first_name||(p?t('player'):t('noPlayer'))}</span><span className="player-reaction">{reactions[color]}</span><button type="button" className={`player-die ${(rollingColor===color||(isTurn&&isRolling))?'dice-slow':''}`} disabled={!(isTurn&&canRoll)} onClick={onRoll} aria-label={t('rollDice')}>{p?(rollingColor===color?'⚄':faces[diceFaces[color]]||(isTurn?'🎲':'')):''}</button></div>})}</div>;
 }
 export default GamePage;

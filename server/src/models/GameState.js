@@ -11,7 +11,11 @@ const GameStateSchema = new mongoose.Schema({
   dice_rolled: { type: Boolean, default: false },
   consecutive_sixes: { type: Number, default: 0 },
   last_action: { type: mongoose.Schema.Types.Mixed, default: null },
-  winners: { type: Array, default: [] }
+  winners: { type: Array, default: [] },
+  players: {type:Array,default:[]},
+  deadline: {type:Number,default:null},
+  timeouts: {type:mongoose.Schema.Types.Mixed,default:{}},
+  eliminated: {type:Array,default:[]}
 }, {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
   toJSON: { virtuals: true },

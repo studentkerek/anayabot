@@ -52,14 +52,15 @@ function initializeGameState(players) {
     throw new Error('Invalid number of players (2-4 required)');
   }
 
+  const assigned = players.length === 2 ? ['red', 'green'] : COLORS;
   const colorAssignments = {};
   players.forEach((player, index) => {
-    colorAssignments[player.userId] = COLORS[index];
+    colorAssignments[player.userId] = assigned[index];
   });
 
   const boardState = {};
   players.forEach((player, index) => {
-    const color = COLORS[index];
+    const color = assigned[index];
     boardState[color] = {
       userId: player.userId,
       username: player.username,
@@ -73,9 +74,12 @@ function initializeGameState(players) {
 
   return {
     phase: 'playing',
-    players: players.map((p, i) => ({ ...p, color: COLORS[i] })),
+    players: players.map((p, i) => ({ ...p, color: assigned[i] })),
     currentPlayerIndex: 0,
     turnNumber: 1,
+    timeouts: {},
+    eliminated: [],
+    deadline: Date.now() + 20000,
     boardState,
     diceValue: null,
     diceRolled: false,
@@ -329,7 +333,7 @@ function processMove(gameState, userId, tokenId, targetPosition) {
     // Check for captures (only on non-safe cells)
     if (!SAFE_CELLS.has(targetPosition)) {
       Object.entries(newState.boardState).forEach(([otherColor, otherPlayer]) => {
-        if (otherColor === color) return;
+        if (otherColor === color || otherPlayer.eliminated) return;
         otherPlayer.tokens.forEach(otherToken => {
           if (otherToken.status === TOKEN_STATUS.ACTIVE && 
               otherToken.boardPosition === targetPosition) {
@@ -382,6 +386,7 @@ function processMove(gameState, userId, tokenId, targetPosition) {
         position: newState.winners.length + 1 
       });
     }
+    appendEliminated(newState);
     return {
       success: true,
       gameState: newState,
@@ -446,12 +451,47 @@ function getPublicGameState(gameState) {
     diceRolled: gameState.diceRolled,
     boardState: gameState.boardState,
     winners: gameState.winners,
+    deadline: gameState.deadline,
+    timeouts: gameState.timeouts || {},
+    eliminated: gameState.eliminated || [],
     lastAction: gameState.lastAction
   };
 }
 
+// Timeout removals are ranked last, never as a winner.
+function appendEliminated(state) {
+  for (const p of [...(state.eliminated || [])].reverse()) {
+    if (!state.winners.some(w=>w.userId===p.userId)) state.winners.push({...p,position:state.winners.length+1,disqualified:true});
+  }
+}
+function timeoutMove(state) {
+  const player = getCurrentPlayer(state);
+  if (!player || state.phase !== 'playing' || !state.diceRolled) return null;
+  const moves = getValidMoves(state, player.color, state.diceValue);
+  if (!moves.length) return null;
+  const next = JSON.parse(JSON.stringify(state));
+  next.timeouts ||= {}; next.eliminated ||= [];
+  const count = next.timeouts[player.userId] = (next.timeouts[player.userId] || 0) + 1;
+  if (count < 5) {
+    const move = moves[0];
+    return {...processMove(next,player.userId,move.tokenId,move.to), automatic:true, tokenId:move.tokenId,targetPosition:move.to};
+  }
+  const board = next.boardState[player.color];
+  board.isFinished = true; board.eliminated = true;
+  next.eliminated.push({userId:player.userId,color:player.color});
+  next.lastAction = {type:'eliminated',userId:player.userId,color:player.color};
+  const remaining = next.players.filter(p=>!next.boardState[p.color].isFinished);
+  if (remaining.length<=1) {
+    if (remaining.length) next.winners.push({userId:remaining[0].userId,color:remaining[0].color,position:next.winners.length+1});
+    next.phase='completed'; next.deadline=null; appendEliminated(next);
+    return {success:true,gameState:next,gameOver:true,winners:next.winners,eliminated:true};
+  }
+  return {success:true,gameState:advanceTurn(next,next.diceValue),eliminated:true};
+}
+
 module.exports = {
   initializeGameState,
+  timeoutMove,
   processDiceRoll,
   processMove,
   getValidMoves,
