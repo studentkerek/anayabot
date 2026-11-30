@@ -19,6 +19,13 @@ const { initializeGameState } = require('../game/ludoEngine');
 const activeGameStates = new Map();
 const matchCompletedHooks = [];
 const matchStartedHooks = [];
+const lobbyHooks = [];
+function onLobbyChanged(fn) { lobbyHooks.push(fn); }
+function notifyLobby(match) {
+  if (match) for (const fn of lobbyHooks) {
+    try { fn(match); } catch (err) { console.warn(err.message); }
+  }
+}
 
 function onMatchCompleted(callback) {
   if (typeof callback === 'function') {
@@ -147,6 +154,7 @@ async function joinMatch(matchId, userId) {
     current_players: newPlayerCount
   });
 
+  notifyLobby(updatedMatch);
   return {
     match: updatedMatch,
     playerColor: availableColor,
@@ -196,6 +204,7 @@ async function startMatch(matchId, userId) {
     }
   }
 
+  notifyLobby(updatedMatch);
   return { match: updatedMatch, gameState };
 }
 
@@ -316,7 +325,7 @@ async function leaveMatch(matchId, userId) {
     updateData.cancelled_at = new Date();
   }
 
-  await updateMatchDoc(matchId, updateData);
+  notifyLobby(await updateMatchDoc(matchId, updateData));
 }
 
 async function updateMatchTelegramMessage(matchId, messageId) {
@@ -372,5 +381,6 @@ module.exports = {
   getActiveGroupMatches,
   onMatchCompleted,
   onMatchStarted,
+  onLobbyChanged,
   activeGameStates
 };

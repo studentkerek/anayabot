@@ -9,7 +9,7 @@ const {
   saveMove, 
   completeMatch,
   leaveMatch,
-  getMatchById
+  getMatchById, onLobbyChanged
 } = require('../services/matchService');
 const { 
   findUserByTelegramId,
@@ -30,6 +30,9 @@ const matchConnections = new Map(); // matchId -> Set of socket IDs
 const socketToUser = new Map(); // socketId -> { userId, matchId, role }
 
 function initializeSocketHandlers(io) {
+  onLobbyChanged(match => {
+    io.to(`match:${match.id}`).emit('player_status_changed', {matchId: match.id});
+  });
   io.use(async (socket, next) => {
     try {
       const initData = socket.handshake.auth?.initData;

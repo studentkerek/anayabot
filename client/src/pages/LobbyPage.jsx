@@ -15,58 +15,40 @@ function LobbyPage() {
   const isCreator = match?.creator_id === user?.id;
 
   useEffect(() => {
-    if (!matchId) {
-      navigate('home');
-      return;
-    }
-    fetchMatch();
-  }, [matchId]);
-
-  useEffect(() => {
-    if (!socket || !matchId) return;
-
-    socket.emit(SOCKET_EVENTS.JOIN_MATCH_ROOM, { matchId });
-
-    const handleMatchJoined = ({ match: m }) => {
-      if (m) setMatch(m);
-      setLoading(false);
+    if (!matchId) { navigate('home'); return; }
+    let active = true, seq = 0;
+    const sync = async () => {
+      const n = ++seq;
+      try {
+        const {match: m} = await api.getMatch(matchId);
+        if (!active || n !== seq) return;
+        setMatch(m);
+        if (m?.status === 'playing' || m?.status === 'completed') {
+          const member = m.players?.some(p => p.userId === user?.id && p.status !== 'left');
+          navigate('game', {matchId, spectating: !member});
+        }
+      } catch (err) { console.warn('Lobby sync:', err.message); }
+      finally { if (active && n === seq) setLoading(false); }
     };
-
-    const handlePlayerStatusChanged = () => {
-      fetchMatch();
+    const join = () => {
+      socket?.emit(SOCKET_EVENTS.JOIN_MATCH_ROOM, {matchId});
+      sync();
     };
-
-    const handleMatchStarted = ({ matchId: startedId }) => {
-      if (startedId === matchId) {
-        navigate('game', { matchId });
-      }
-    };
-
-    const handlePlayerJoined = () => {
-      fetchMatch();
-    };
-
-    socket.on(SOCKET_EVENTS.MATCH_JOINED, handleMatchJoined);
-    socket.on(SOCKET_EVENTS.PLAYER_STATUS_CHANGED, handlePlayerStatusChanged);
-    socket.on(SOCKET_EVENTS.MATCH_STARTED, handleMatchStarted);
-
+    const events = ['match_joined','player_status_changed','player_connected','player_disconnected','player_ready_changed','match_started'];
+    events.forEach(e => socket?.on(e, sync));
+    socket?.on('connect', join);
+    if (socket?.connected) join(); else sync();
+    const timer = setInterval(sync, 30000);
+    const focus = () => { if (!document.hidden) sync(); };
+    document.addEventListener('visibilitychange', focus);
     return () => {
-      socket.off(SOCKET_EVENTS.MATCH_JOINED, handleMatchJoined);
-      socket.off(SOCKET_EVENTS.PLAYER_STATUS_CHANGED, handlePlayerStatusChanged);
-      socket.off(SOCKET_EVENTS.MATCH_STARTED, handleMatchStarted);
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', focus);
+      events.forEach(e => socket?.off(e, sync));
+      socket?.off('connect', join);
     };
-  }, [socket, matchId]);
-
-  const fetchMatch = async () => {
-    try {
-      const data = await api.getMatch(matchId);
-      setMatch(data.match);
-    } catch (err) {
-      console.error('Failed to fetch match:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [socket, matchId, navigate, user?.id]);
 
   const startMatch = async () => {
     setStarting(true);
@@ -118,8 +100,8 @@ function LobbyPage() {
     );
   }
 
-  const players = match.players || [];
-  const emptySlots = match.max_players - players.length;
+  const players = (match.players || []).filter(p => p.status !== "left");
+  const emptySlots = Math.max(0, match.max_players - players.length);
   const canStart = isCreator && players.length >= 2;
 
   return (
